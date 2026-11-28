@@ -13,7 +13,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Colors, Radius, Sizes, Spacing, Typography } from '@/constants/theme';
-import { createOrder, listActiveOrders } from '@/repositories';
+import { listActiveOrders } from '@/repositories';
 import type { ActiveOrderSummary } from '@/types/database';
 import { formatRupiah, formatTimeHHmm } from '@/utils/format';
 
@@ -25,7 +25,6 @@ export default function TakeawayOrdersScreen() {
   const [orders, setOrders] = useState<ActiveOrderSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [creating, setCreating] = useState(false);
 
   const lockRef = useRef(false);
 
@@ -48,26 +47,15 @@ export default function TakeawayOrdersScreen() {
     }, [loadTakeawayOrders])
   );
 
-  const handleCreateTakeaway = async () => {
+  const handleCreateOrder = () => {
     if (lockRef.current) {
       return;
     }
     lockRef.current = true;
-    setCreating(true);
-    setError(null);
-
-    try {
-      const created = await createOrder(db, { tableNumber: null });
-      router.push({
-        pathname: '/orders/[id]',
-        params: { id: String(created.id) },
-      });
-    } catch {
-      lockRef.current = false;
-      setError('Pesanan bawa pulang belum dibuat. Coba lagi.');
-    } finally {
-      setCreating(false);
-    }
+    router.push({
+      pathname: '/orders/[id]',
+      params: { id: 'new' },
+    });
   };
 
   const handleOpenOrder = (orderId: number) => {
@@ -86,11 +74,11 @@ export default function TakeawayOrdersScreen() {
       style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
       onPress={() => handleOpenOrder(item.orderId)}
       accessibilityRole="button"
-      accessibilityLabel={`Bawa pulang ${item.note ?? `nomor ${item.orderId}`}, ${item.itemCount} item, ${formatRupiah(item.total)}`}
+      accessibilityLabel={`Pesanan ${item.note ?? `nomor ${item.orderId}`}, ${item.itemCount} item, ${formatRupiah(item.total)}`}
     >
       <View style={styles.cardInfo}>
         <Text style={styles.cardTitle}>
-          {item.note ?? `Bawa Pulang #${item.orderId}`}
+          {item.note ?? `Pesanan #${item.orderId}`}
         </Text>
         <Text style={styles.cardMeta}>
           #{item.orderId} · {formatTimeHHmm(item.createdAt)} · {item.itemCount}{' '}
@@ -149,7 +137,7 @@ export default function TakeawayOrdersScreen() {
     return (
       <View style={styles.centerState}>
         <Text style={styles.stateText}>
-          Belum ada pesanan bawa pulang aktif.
+          Belum ada pesanan tanpa meja atau bawa pulang.
         </Text>
       </View>
     );
@@ -173,7 +161,7 @@ export default function TakeawayOrdersScreen() {
             color={Colors.tinta}
           />
         </Pressable>
-        <Text style={styles.headerTitle}>Bawa Pulang</Text>
+        <Text style={styles.headerTitle}>Tanpa Meja / Bawa Pulang</Text>
         {!loading && !error && (
           <Text style={styles.headerCount}>{orders.length} aktif</Text>
         )}
@@ -198,17 +186,13 @@ export default function TakeawayOrdersScreen() {
           style={({ pressed }) => [
             styles.primaryButton,
             pressed && styles.primaryButtonPressed,
-            creating && styles.disabledButton,
           ]}
-          onPress={() => void handleCreateTakeaway()}
-          disabled={creating}
+          onPress={handleCreateOrder}
           accessibilityRole="button"
-          accessibilityLabel="Buat pesanan bawa pulang baru"
+          accessibilityLabel="Buat pesanan baru"
         >
           <Ionicons name="add" size={Sizes.iconButton} color={Colors.putih} />
-          <Text style={styles.primaryButtonText}>
-            {creating ? 'Membuat...' : 'Pesanan Bawa Pulang Baru'}
-          </Text>
+          <Text style={styles.primaryButtonText}>Pesanan Baru</Text>
         </Pressable>
       </View>
     </View>

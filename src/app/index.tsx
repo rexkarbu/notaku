@@ -15,11 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Colors, Radius, Sizes, Spacing, Typography } from '@/constants/theme';
 import { MAX_TABLE_NUMBER, MIN_TABLE_NUMBER } from '@/db';
-import {
-  createOrder,
-  getActiveOrderByTable,
-  listActiveOrders,
-} from '@/repositories';
+import { listActiveOrders } from '@/repositories';
 import type { ActiveOrderSummary } from '@/types/database';
 import { consumeFlashMessage, formatFriendlyError } from '@/utils/feedback';
 import { formatRupiah } from '@/utils/format';
@@ -136,61 +132,44 @@ export default function TableFloorPlanScreen() {
     });
   };
 
-  const handleTablePress = async (tableNumber: number) => {
+  const handleTablePress = (tableNumber: number) => {
     if (openingRef.current) {
       return;
     }
     openingRef.current = true;
     setActionError(null);
 
-    try {
-      const active = activeByTable.get(tableNumber);
-      if (active) {
-        navigateToOrder(active.orderId);
-        return;
-      }
-
-      try {
-        const created = await createOrder(db, { tableNumber });
-        navigateToOrder(created.id);
-      } catch {
-        // Recover cleanly if a concurrent tap already created an active order for this table.
-        const existing = await getActiveOrderByTable(db, tableNumber);
-        if (existing) {
-          navigateToOrder(existing.id);
-          return;
-        }
-        throw new Error(`Pesanan Meja ${tableNumber} belum dibuat. Coba lagi.`);
-      }
-    } catch (err) {
-      openingRef.current = false;
-      setActionError(
-        formatFriendlyError(
-          err,
-          `Gagal membuka Meja ${tableNumber}. Coba lagi.`
-        )
-      );
+    const active = activeByTable.get(tableNumber);
+    if (active) {
+      navigateToOrder(active.orderId);
+      return;
     }
+
+    router.push({
+      pathname: '/orders/[id]',
+      params: { id: 'new', table: String(tableNumber) },
+    });
   };
 
-  const handleTakeawayPress = async () => {
+  const handleOpenNewOrder = () => {
     if (openingRef.current) {
       return;
     }
     openingRef.current = true;
     setActionError(null);
+    router.push({
+      pathname: '/orders/[id]',
+      params: { id: 'new' },
+    });
+  };
 
-    try {
-      if (takeawayOrders.length > 0) {
-        router.push('/orders/takeaway');
-        return;
-      }
-      const created = await createOrder(db, { tableNumber: null });
-      navigateToOrder(created.id);
-    } catch {
-      openingRef.current = false;
-      setActionError('Gagal membuka pesanan bawa pulang. Coba lagi.');
+  const handleTakeawayPress = () => {
+    if (openingRef.current) {
+      return;
     }
+    openingRef.current = true;
+    setActionError(null);
+    router.push('/orders/takeaway');
   };
 
   const takeawayTotal = useMemo(
@@ -200,15 +179,15 @@ export default function TableFloorPlanScreen() {
 
   const renderSummaryText = () => {
     if (summary.activeTables === 0 && summary.takeawayCount === 0) {
-      return 'Belum ada pesanan. Tap meja untuk mulai.';
+      return 'Belum ada pesanan. Tap Pesanan Baru atau meja.';
     }
     if (summary.takeawayCount > 0 && summary.activeTables > 0) {
-      return `Aktif: ${summary.activeTables} meja, ${summary.takeawayCount} bawa pulang`;
+      return `Aktif: ${summary.activeTables} meja, ${summary.takeawayCount} tanpa meja`;
     }
     if (summary.activeTables > 0) {
       return `Aktif: ${summary.activeTables} meja`;
     }
-    return `Aktif: ${summary.takeawayCount} bawa pulang`;
+    return `Aktif: ${summary.takeawayCount} tanpa meja`;
   };
 
   return (
@@ -288,12 +267,7 @@ export default function TableFloorPlanScreen() {
           </Pressable>
         </View>
       ) : (
-        <ScrollView
-          contentContainerStyle={[
-            styles.content,
-            { paddingBottom: Spacing.xl + insets.bottom },
-          ]}
-        >
+        <ScrollView contentContainerStyle={styles.content}>
           {actionError && (
             <View style={styles.errorBanner}>
               <Ionicons
@@ -323,7 +297,7 @@ export default function TableFloorPlanScreen() {
                             ? styles.tableTileActivePressed
                             : styles.tableTileEmptyPressed),
                       ]}
-                      onPress={() => void handleTablePress(tableNumber)}
+                      onPress={() => handleTablePress(tableNumber)}
                       accessibilityRole="button"
                       accessibilityLabel={
                         isActive
@@ -362,12 +336,12 @@ export default function TableFloorPlanScreen() {
                   ? styles.tableTileActivePressed
                   : styles.tableTileEmptyPressed),
             ]}
-            onPress={() => void handleTakeawayPress()}
+            onPress={handleTakeawayPress}
             accessibilityRole="button"
             accessibilityLabel={
               takeawayOrders.length > 0
-                ? `Bawa Pulang, ${takeawayOrders.length} pesanan aktif, total ${formatRupiah(takeawayTotal)}`
-                : 'Bawa Pulang, tap untuk buat pesanan baru'
+                ? `Tanpa Meja atau Bawa Pulang, ${takeawayOrders.length} pesanan aktif, total ${formatRupiah(takeawayTotal)}`
+                : 'Tanpa Meja atau Bawa Pulang, tap untuk lihat daftar pesanan'
             }
           >
             <View style={styles.takeawayInfo}>
@@ -377,7 +351,7 @@ export default function TableFloorPlanScreen() {
                   size={Sizes.iconInline}
                   color={Colors.arang}
                 />
-                <Text style={styles.takeawayTitle}>Bawa Pulang</Text>
+                <Text style={styles.takeawayTitle}>Tanpa Meja / Bawa Pulang</Text>
               </View>
               <Text
                 style={
@@ -387,8 +361,8 @@ export default function TableFloorPlanScreen() {
                 }
               >
                 {takeawayOrders.length > 0
-                  ? `Bawa Pulang (${takeawayOrders.length} pesanan) · ${formatRupiah(takeawayTotal)}`
-                  : 'Tap untuk pesanan bawa pulang'}
+                  ? `${takeawayOrders.length} pesanan · ${formatRupiah(takeawayTotal)}`
+                  : 'Untuk pesan sebelum duduk atau bawa pulang'}
               </Text>
             </View>
 
@@ -401,9 +375,32 @@ export default function TableFloorPlanScreen() {
         </ScrollView>
       )}
 
+      <View
+        style={[
+          styles.bottomBar,
+          { paddingBottom: Math.max(insets.bottom, Spacing.md) },
+        ]}
+      >
+        <Pressable
+          style={({ pressed }) => [
+            styles.primaryButton,
+            pressed && styles.primaryButtonPressed,
+          ]}
+          onPress={handleOpenNewOrder}
+          accessibilityRole="button"
+          accessibilityLabel="Buat pesanan baru tanpa harus pilih meja dulu"
+        >
+          <Ionicons name="add" size={Sizes.iconButton} color={Colors.putih} />
+          <Text style={styles.primaryButtonText}>Pesanan Baru</Text>
+        </Pressable>
+      </View>
+
       {toastMessage && (
         <View
-          style={[styles.toast, { bottom: Spacing.xl + insets.bottom }]}
+          style={[
+            styles.toast,
+            { bottom: Sizes.primaryButtonHeight + Spacing.xl + Spacing.lg + insets.bottom },
+          ]}
           pointerEvents="none"
           accessibilityLiveRegion="polite"
         >
@@ -619,6 +616,30 @@ const styles = StyleSheet.create({
     ...Typography.labelBold,
     color: Colors.arang,
     fontVariant: ['tabular-nums'],
+  },
+  bottomBar: {
+    backgroundColor: Colors.putih,
+    borderTopWidth: Sizes.borderWidth,
+    borderTopColor: Colors.garis,
+    paddingHorizontal: Spacing.lg,
+    paddingTop: Spacing.md,
+  },
+  primaryButton: {
+    flexDirection: 'row',
+    minHeight: Sizes.primaryButtonHeight,
+    borderRadius: Radius.button,
+    backgroundColor: Colors.tinta,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: Spacing.lg,
+    gap: Spacing.sm,
+  },
+  primaryButtonPressed: {
+    backgroundColor: Colors.tintaPressed,
+  },
+  primaryButtonText: {
+    ...Typography.bodyBold,
+    color: Colors.putih,
   },
   toast: {
     position: 'absolute',

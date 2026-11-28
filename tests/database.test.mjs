@@ -54,6 +54,7 @@ const {
   listActiveOrders,
   listOrders,
   updateOrderNote,
+  updateOrderTable,
   addOrderItem,
   updateOrderItemQuantity,
   removeOrderItem,
@@ -520,4 +521,47 @@ test('formatFriendlyError maps technical SQLite errors into clear Indonesian mes
     ),
     'Meja 5 masih punya pesanan aktif. Buka pesanannya untuk menambah item.'
   );
+});
+
+test('updateOrderTable assigns table after ordering, switches tables safely, and enforces one active order per table', async () => {
+  const db = createTestDb();
+  await migrateDatabase(db);
+
+  const kopi = await createProduct(db, { name: 'Kopi Tubruk', price: 5000, category: 'Kopi' });
+
+  // Customer orders first at the counter without choosing a table yet.
+  const unassigned = await createOrder(db, { tableNumber: null, note: 'Mas Andi' });
+  await addOrderItem(db, unassigned.id, kopi.id, 2);
+  assert.equal(unassigned.tableNumber, null);
+
+  // Another customer is already sitting at Table 4.
+  const table4Order = await createOrder(db, { tableNumber: 4 });
+  await addOrderItem(db, table4Order.id, kopi.id, 1);
+
+  // Moving unassigned order onto occupied Table 4 is rejected.
+  await assert.rejects(
+    () => updateOrderTable(db, unassigned.id, 4),
+    /Meja 4 masih punya pesanan aktif/
+  );
+
+  // Assign Mas Andi to empty Table 7.
+  const assigned7 = await updateOrderTable(db, unassigned.id, 7);
+  assert.equal(assigned7.tableNumber, 7);
+  assert.equal(assigned7.total, 10000);
+  assert.ok(await getActiveOrderByTable(db, 7));
+
+  // Move Mas Andi from Table 7 to empty Table 9; Table 7 becomes free immediately.
+  const moved9 = await updateOrderTable(db, unassigned.id, 9);
+  assert.equal(moved9.tableNumber, 9);
+  assert.equal(await getActiveOrderByTable(db, 7), null);
+  assert.ok(await getActiveOrderByTable(db, 9));
+
+  // Switch back to Tanpa Meja / Bawa Pulang frees Table 9.
+  const backToTakeaway = await updateOrderTable(db, unassigned.id, null);
+  assert.equal(backToTakeaway.tableNumber, null);
+  assert.equal(await getActiveOrderByTable(db, 9), null);
+
+  // Closed orders cannot change tables.
+  await payOrder(db, unassigned.id, { cashReceived: 10000 });
+  await assert.rejects(() => updateOrderTable(db, unassigned.id, 2), /sudah ditutup/);
 });

@@ -306,6 +306,60 @@ export async function updateOrderNote(
   });
 }
 
+export async function updateOrderTable(
+  db: DatabaseSession,
+  orderId: number,
+  tableNumber: number | null
+): Promise<OrderWithItems> {
+  const validOrderId = assertPositiveInteger(orderId, 'ID pesanan');
+  const validTable = assertValidTableNumber(tableNumber);
+
+  return runTransaction(db, async (tx) => {
+    const current = await fetchActiveOrderRow(tx, validOrderId);
+
+    if (current.table_number === validTable) {
+      const unchanged = await fetchOrderWithItems(tx, validOrderId);
+      if (!unchanged) {
+        throw new Error('Pesanan tidak ditemukan.');
+      }
+      return unchanged;
+    }
+
+    if (validTable !== null) {
+      const occupant = await tx.getFirstAsync<{ id: number }>(
+        "SELECT id FROM orders WHERE table_number = ? AND status = 'active' AND id != ?",
+        [validTable, validOrderId]
+      );
+      if (occupant) {
+        throw new Error(
+          `Meja ${validTable} masih punya pesanan aktif. Buka pesanannya untuk menambah item.`
+        );
+      }
+    }
+
+    try {
+      await tx.runAsync('UPDATE orders SET table_number = ? WHERE id = ? AND status = ?', [
+        validTable,
+        validOrderId,
+        'active',
+      ]);
+    } catch (error) {
+      if (validTable !== null && isActiveTableUniqueError(error)) {
+        throw new Error(
+          `Meja ${validTable} masih punya pesanan aktif. Buka pesanannya untuk menambah item.`
+        );
+      }
+      throw error;
+    }
+
+    const updated = await fetchOrderWithItems(tx, validOrderId);
+    if (!updated) {
+      throw new Error('Pesanan tidak ditemukan.');
+    }
+    return updated;
+  });
+}
+
 export async function addOrderItem(
   db: DatabaseSession,
   orderId: number,

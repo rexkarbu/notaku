@@ -2,13 +2,14 @@
   "expo": {
     "name": "NotaKu",
     "slug": "notaku",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "notaku",
     "userInterfaceStyle": "light",
     "android": {
       "package": "com.notaku.app",
+      "versionCode": 2,
       "adaptiveIcon": {
         "backgroundColor": "#1B3A5C",
         "foregroundImage": "./assets/android-icon-foreground.png",

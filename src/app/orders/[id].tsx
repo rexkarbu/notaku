@@ -18,6 +18,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { TablePickerModal } from '@/components/TablePickerModal';
 import {
   Colors,
   PRODUCT_CATEGORIES,
@@ -26,14 +27,18 @@ import {
   Spacing,
   Typography,
 } from '@/constants/theme';
+import { MAX_TABLE_NUMBER, MIN_TABLE_NUMBER } from '@/db';
 import {
   addOrderItem,
   cancelOrder,
+  createOrder,
+  getActiveOrderByTable,
   getOrderById,
   listProducts,
   removeOrderItem,
   updateOrderItemQuantity,
   updateOrderNote,
+  updateOrderTable,
 } from '@/repositories';
 import type { OrderItem, OrderStatus, OrderWithItems, Product } from '@/types/database';
 import { formatFriendlyError, setFlashMessage } from '@/utils/feedback';
@@ -46,12 +51,32 @@ export default function OrderScreen() {
   const db = useSQLiteContext();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  const { id, table } = useLocalSearchParams<{ id?: string; table?: string }>();
 
-  const orderId = useMemo(() => {
+  const initialTableNumber = useMemo(() => {
+    if (table === undefined) {
+      return null;
+    }
+    const parsed = Number(table);
+    return Number.isSafeInteger(parsed) &&
+      parsed >= MIN_TABLE_NUMBER &&
+      parsed <= MAX_TABLE_NUMBER
+      ? parsed
+      : null;
+  }, [table]);
+
+  const parsedRouteOrderId = useMemo(() => {
+    if (!id || id === 'new') {
+      return null;
+    }
     const parsed = Number(id);
     return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
   }, [id]);
+
+  const isInvalidRoute = useMemo(
+    () => id !== 'new' && parsedRouteOrderId === null,
+    [id, parsedRouteOrderId]
+  );
 
   const [order, setOrder] = useState<OrderWithItems | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
@@ -64,15 +89,18 @@ export default function OrderScreen() {
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [noteInput, setNoteInput] = useState('');
 
+  const [tablePickerOpen, setTablePickerOpen] = useState(false);
   const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [savingOrder, setSavingOrder] = useState(false);
 
   const mutationQueueRef = useRef<Promise<void>>(Promise.resolve());
   const noteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const persistedOrderIdRef = useRef<number | null>(parsedRouteOrderId);
+  const targetTableRef = useRef<number | null>(initialTableNumber);
   const lastSavedNoteRef = useRef<string>('');
   const latestNoteRef = useRef<string>('');
-  const orderStatusRef = useRef<OrderStatus | null>(null);
+  const orderStatusRef = useRef<OrderStatus | null>('active');
 
   const enqueueMutation = useCallback((task: () => Promise<void>) => {
     const next = mutationQueueRef.current.then(task, task);
@@ -80,32 +108,80 @@ export default function OrderScreen() {
     return next;
   }, []);
 
+  const ensurePersistedOrder = useCallback(async (): Promise<number> => {
+    if (persistedOrderIdRef.current !== null) {
+      return persistedOrderIdRef.current;
+    }
+
+    const created = await createOrder(db, {
+      tableNumber: targetTableRef.current,
+      note: latestNoteRef.current,
+    });
+    persistedOrderIdRef.current = created.id;
+    targetTableRef.current = created.tableNumber;
+    orderStatusRef.current = created.status;
+    lastSavedNoteRef.current = created.note ?? '';
+    return created.id;
+  }, [db]);
+
   const loadOrderData = useCallback(async () => {
-    if (orderId === null) {
+    if (isInvalidRoute) {
       setLoadError('Pesanan tidak valid.');
       setLoading(false);
       return;
     }
 
+    const activeOrderId = parsedRouteOrderId ?? persistedOrderIdRef.current;
     setLoadError(null);
     try {
-      const [loadedOrder, loadedProducts] = await Promise.all([
-        getOrderById(db, orderId),
-        listProducts(db),
-      ]);
+      const loadedProducts = await listProducts(db);
+      setProducts(loadedProducts);
 
-      if (!loadedOrder) {
-        setLoadError('Pesanan tidak ditemukan.');
+      if (activeOrderId !== null) {
+        const loadedOrder = await getOrderById(db, activeOrderId);
+        if (!loadedOrder) {
+          setLoadError('Pesanan tidak ditemukan.');
+          return;
+        }
+        persistedOrderIdRef.current = loadedOrder.id;
+        targetTableRef.current = loadedOrder.tableNumber;
+        orderStatusRef.current = loadedOrder.status;
+        setOrder(loadedOrder);
+        const initialNote = loadedOrder.note ?? '';
+        setNoteInput(initialNote);
+        lastSavedNoteRef.current = initialNote;
+        latestNoteRef.current = initialNote;
         return;
       }
 
-      setOrder(loadedOrder);
-      orderStatusRef.current = loadedOrder.status;
-      const initialNote = loadedOrder.note ?? '';
-      setNoteInput(initialNote);
-      lastSavedNoteRef.current = initialNote;
-      latestNoteRef.current = initialNote;
-      setProducts(loadedProducts);
+      if (initialTableNumber !== null) {
+        const existing = await getActiveOrderByTable(db, initialTableNumber);
+        if (existing) {
+          persistedOrderIdRef.current = existing.id;
+          targetTableRef.current = existing.tableNumber;
+          orderStatusRef.current = existing.status;
+          setOrder(existing);
+          const initialNote = existing.note ?? '';
+          setNoteInput(initialNote);
+          lastSavedNoteRef.current = initialNote;
+          latestNoteRef.current = initialNote;
+          return;
+        }
+      }
+
+      orderStatusRef.current = 'active';
+      setOrder({
+        id: 0,
+        tableNumber: targetTableRef.current,
+        note: latestNoteRef.current.trim() || null,
+        status: 'active',
+        createdAt: new Date().toISOString(),
+        paidAt: null,
+        cashReceived: null,
+        changeAmount: null,
+        total: 0,
+        items: [],
+      });
     } catch (err) {
       setLoadError(
         formatFriendlyError(err, 'Gagal memuat data pesanan. Coba lagi.')
@@ -113,10 +189,10 @@ export default function OrderScreen() {
     } finally {
       setLoading(false);
     }
-  }, [db, orderId]);
+  }, [db, initialTableNumber, isInvalidRoute, parsedRouteOrderId]);
 
   const flushNoteSave = useCallback(async () => {
-    if (orderId === null || orderStatusRef.current !== 'active') {
+    if (isInvalidRoute || orderStatusRef.current !== 'active') {
       return;
     }
     if (noteTimerRef.current) {
@@ -125,7 +201,12 @@ export default function OrderScreen() {
     }
 
     const currentText = latestNoteRef.current;
-    if (currentText.trim() === lastSavedNoteRef.current.trim()) {
+    const trimmed = currentText.trim();
+    if (trimmed === lastSavedNoteRef.current.trim()) {
+      return;
+    }
+
+    if (persistedOrderIdRef.current === null && trimmed.length === 0) {
       return;
     }
 
@@ -133,11 +214,29 @@ export default function OrderScreen() {
       if (orderStatusRef.current !== 'active') {
         return;
       }
-      const updated = await updateOrderNote(db, orderId, currentText);
+      const nextText = latestNoteRef.current;
+      const nextTrimmed = nextText.trim();
+      if (persistedOrderIdRef.current === null) {
+        if (nextTrimmed.length === 0) {
+          return;
+        }
+        const createdId = await ensurePersistedOrder();
+        const createdOrder = await getOrderById(db, createdId);
+        if (createdOrder) {
+          setOrder(createdOrder);
+        }
+        return;
+      }
+
+      const updated = await updateOrderNote(
+        db,
+        persistedOrderIdRef.current,
+        nextText
+      );
       lastSavedNoteRef.current = updated.note ?? '';
       setOrder((prev) => (prev ? { ...prev, note: updated.note } : prev));
     });
-  }, [db, enqueueMutation, orderId]);
+  }, [db, enqueueMutation, ensurePersistedOrder, isInvalidRoute]);
 
   useFocusEffect(
     useCallback(() => {
@@ -174,15 +273,46 @@ export default function OrderScreen() {
     }, 150);
   };
 
+  const handleSelectTable = (nextTableNumber: number | null) => {
+    if (isInvalidRoute || orderStatusRef.current !== 'active') {
+      return;
+    }
+    setActionError(null);
+
+    void enqueueMutation(async () => {
+      const activeId = persistedOrderIdRef.current;
+      if (activeId === null) {
+        targetTableRef.current = nextTableNumber;
+        setOrder((prev) =>
+          prev ? { ...prev, tableNumber: nextTableNumber } : prev
+        );
+        return;
+      }
+
+      const updated = await updateOrderTable(db, activeId, nextTableNumber);
+      targetTableRef.current = updated.tableNumber;
+      setOrder(updated);
+    }).catch((err) => {
+      setActionError(
+        formatFriendlyError(err, 'Gagal mengubah meja pesanan. Coba lagi.')
+      );
+    });
+  };
+
   const handleAddProduct = (product: Product) => {
-    if (!product.isAvailable || orderId === null || order?.status !== 'active') {
+    if (
+      !product.isAvailable ||
+      isInvalidRoute ||
+      orderStatusRef.current !== 'active'
+    ) {
       return;
     }
     setActionError(null);
     void triggerLightHaptic();
 
     void enqueueMutation(async () => {
-      const updated = await addOrderItem(db, orderId, product.id, 1);
+      const targetId = await ensurePersistedOrder();
+      const updated = await addOrderItem(db, targetId, product.id, 1);
       setOrder(updated);
     }).catch((err) => {
       setActionError(
@@ -192,16 +322,20 @@ export default function OrderScreen() {
   };
 
   const handleUpdateItemQty = (orderItemId: number, nextQuantity: number) => {
-    if (orderId === null || order?.status !== 'active') {
+    if (isInvalidRoute || orderStatusRef.current !== 'active') {
       return;
     }
     setActionError(null);
     void triggerLightHaptic();
 
     void enqueueMutation(async () => {
+      const activeId = persistedOrderIdRef.current;
+      if (activeId === null) {
+        return;
+      }
       const updated = await updateOrderItemQuantity(
         db,
-        orderId,
+        activeId,
         orderItemId,
         Math.max(0, nextQuantity)
       );
@@ -214,13 +348,17 @@ export default function OrderScreen() {
   };
 
   const handleRemoveItem = (orderItemId: number) => {
-    if (orderId === null || order?.status !== 'active') {
+    if (isInvalidRoute || orderStatusRef.current !== 'active') {
       return;
     }
     setActionError(null);
 
     void enqueueMutation(async () => {
-      const updated = await removeOrderItem(db, orderId, orderItemId);
+      const activeId = persistedOrderIdRef.current;
+      if (activeId === null) {
+        return;
+      }
+      const updated = await removeOrderItem(db, activeId, orderItemId);
       setOrder(updated);
     }).catch((err) => {
       setActionError(
@@ -243,6 +381,15 @@ export default function OrderScreen() {
   const handleSaveOrder = async () => {
     if (order?.status !== 'active') {
       router.back();
+      return;
+    }
+
+    if (
+      persistedOrderIdRef.current === null &&
+      order.items.length === 0 &&
+      latestNoteRef.current.trim().length === 0
+    ) {
+      setActionError('Pilih minimal 1 menu sebelum menyimpan pesanan.');
       return;
     }
 
@@ -269,14 +416,22 @@ export default function OrderScreen() {
     } catch {
       // Continue to payment even if optional note update fails transiently.
     }
+    const targetId = persistedOrderIdRef.current ?? order.id;
+    if (targetId <= 0) {
+      setActionError('Tambahkan item menu terlebih dahulu.');
+      return;
+    }
     router.push({
       pathname: '/orders/pay',
-      params: { id: String(order.id) },
+      params: { id: String(targetId) },
     });
   };
 
   const handleCancelOrder = async () => {
-    if (orderId === null) {
+    const activeId = persistedOrderIdRef.current;
+    if (activeId === null) {
+      setConfirmCancelOpen(false);
+      router.back();
       return;
     }
     if (noteTimerRef.current) {
@@ -288,7 +443,7 @@ export default function OrderScreen() {
     setActionError(null);
     try {
       await enqueueMutation(async () => {
-        await cancelOrder(db, orderId);
+        await cancelOrder(db, activeId);
         orderStatusRef.current = 'cancelled';
       });
       setConfirmCancelOpen(false);
@@ -345,13 +500,20 @@ export default function OrderScreen() {
   const orderTitle = order
     ? order.tableNumber !== null
       ? `Meja ${order.tableNumber}`
-      : `Bawa Pulang #${order.id}`
+      : 'Tanpa Meja'
     : 'Pesanan';
+
+  const headerSubLabel =
+    noteInput.trim().length > 0
+      ? noteInput.trim()
+      : order && order.tableNumber === null && order.id > 0
+        ? `#${order.id} · Tap pilih meja`
+        : 'Tap untuk pilih meja';
 
   const cancelDialogMessage =
     order && order.tableNumber !== null
       ? `Batalkan pesanan Meja ${order.tableNumber}? Pesanan tidak masuk laporan.`
-      : 'Batalkan pesanan Bawa Pulang? Pesanan tidak masuk laporan.';
+      : 'Batalkan pesanan Tanpa Meja / Bawa Pulang? Pesanan tidak masuk laporan.';
 
   if (loading) {
     return (
@@ -607,26 +769,43 @@ export default function OrderScreen() {
           />
         </Pressable>
 
-        <View style={styles.headerTitleGroup}>
-          <Text style={styles.headerTitle}>{orderTitle}</Text>
-          {noteInput.trim().length > 0 && (
-            <Text style={styles.headerSubtitle}>
-              {noteInput.trim()}
-            </Text>
-          )}
-        </View>
-
         <Pressable
           style={({ pressed }) => [
-            styles.cancelHeaderButton,
+            styles.tableSelectorButton,
             pressed && styles.pressedSurface,
           ]}
-          onPress={() => setConfirmCancelOpen(true)}
+          onPress={() => setTablePickerOpen(true)}
           accessibilityRole="button"
-          accessibilityLabel="Batalkan pesanan"
+          accessibilityLabel={`Ubah meja pesanan, saat ini ${orderTitle}`}
         >
-          <Text style={styles.cancelHeaderText}>Batalkan</Text>
+          <View style={styles.tableSelectorTopRow}>
+            <Text style={styles.headerTitle} numberOfLines={1}>
+              {orderTitle}
+            </Text>
+            <Ionicons
+              name="chevron-down"
+              size={Sizes.iconInline}
+              color={Colors.tinta}
+            />
+          </View>
+          <Text style={styles.headerSubtitle} numberOfLines={1}>
+            {headerSubLabel}
+          </Text>
         </Pressable>
+
+        {order.id > 0 && (
+          <Pressable
+            style={({ pressed }) => [
+              styles.cancelHeaderButton,
+              pressed && styles.pressedSurface,
+            ]}
+            onPress={() => setConfirmCancelOpen(true)}
+            accessibilityRole="button"
+            accessibilityLabel="Batalkan pesanan"
+          >
+            <Text style={styles.cancelHeaderText}>Batalkan</Text>
+          </Pressable>
+        )}
       </View>
 
       <View style={styles.modeTabs}>
@@ -839,6 +1018,35 @@ export default function OrderScreen() {
             contentContainerStyle={styles.detailContent}
           >
             <View style={styles.noteCard}>
+              <Text style={styles.noteLabel}>Meja / Tujuan</Text>
+              <Pressable
+                style={({ pressed }) => [
+                  styles.tableAssignButton,
+                  pressed && styles.pressedSurface,
+                ]}
+                onPress={() => setTablePickerOpen(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Pilih atau pindah meja pesanan"
+              >
+                <Text style={styles.tableAssignValue}>
+                  {order.tableNumber !== null
+                    ? `Meja ${order.tableNumber}`
+                    : 'Belum pilih meja / Bawa Pulang'}
+                </Text>
+                <View style={styles.tableAssignAction}>
+                  <Ionicons
+                    name="swap-horizontal-outline"
+                    size={Sizes.iconInline}
+                    color={Colors.tinta}
+                  />
+                  <Text style={styles.tableAssignActionText}>
+                    {order.tableNumber !== null ? 'Pindah' : 'Pilih Meja'}
+                  </Text>
+                </View>
+              </Pressable>
+            </View>
+
+            <View style={styles.noteCard}>
               <Text style={styles.noteLabel}>Catatan / nama pelanggan</Text>
               <TextInput
                 style={styles.noteInput}
@@ -1026,6 +1234,14 @@ export default function OrderScreen() {
         </KeyboardAvoidingView>
       )}
 
+      <TablePickerModal
+        visible={tablePickerOpen}
+        currentOrderId={order.id > 0 ? order.id : null}
+        selectedTable={order.tableNumber}
+        onSelect={handleSelectTable}
+        onClose={() => setTablePickerOpen(false)}
+      />
+
       <ConfirmDialog
         visible={confirmCancelOpen}
         title="Batalkan pesanan?"
@@ -1070,13 +1286,23 @@ const styles = StyleSheet.create({
   pressedSurface: {
     backgroundColor: Colors.kertas,
   },
-  headerTitleGroup: {
+  tableSelectorButton: {
     flex: 1,
+    minHeight: Sizes.touchMin,
+    borderRadius: Radius.button,
+    paddingHorizontal: Spacing.xs,
+    justifyContent: 'center',
+    gap: Spacing.xs,
+  },
+  tableSelectorTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: Spacing.xs,
   },
   headerTitle: {
     ...Typography.screenTitle,
     color: Colors.tinta,
+    flexShrink: 1,
   },
   headerSubtitle: {
     ...Typography.label,
@@ -1325,6 +1551,34 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.sm,
     ...Typography.body,
     color: Colors.arang,
+  },
+  tableAssignButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: Colors.kertas,
+    borderWidth: Sizes.borderWidth,
+    borderColor: Colors.garis,
+    borderRadius: Radius.input,
+    minHeight: Sizes.touchMin,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+    gap: Spacing.sm,
+  },
+  tableAssignValue: {
+    ...Typography.bodyBold,
+    color: Colors.arang,
+    flex: 1,
+  },
+  tableAssignAction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+    flexShrink: 0,
+  },
+  tableAssignActionText: {
+    ...Typography.labelBold,
+    color: Colors.tinta,
   },
   detailItemsSection: {
     gap: Spacing.md,
