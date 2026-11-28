@@ -1,0 +1,126 @@
+export type SQLiteParam = string | number | boolean | null;
+
+export interface SQLiteRunResult {
+  lastInsertRowId: number;
+  changes: number;
+}
+
+export interface DatabaseExecutor {
+  execAsync(source: string): Promise<void>;
+  runAsync(source: string, params: SQLiteParam[]): Promise<SQLiteRunResult>;
+  runAsync(source: string): Promise<SQLiteRunResult>;
+  getFirstAsync<T>(source: string, params: SQLiteParam[]): Promise<T | null>;
+  getFirstAsync<T>(source: string): Promise<T | null>;
+  getAllAsync<T>(source: string, params: SQLiteParam[]): Promise<T[]>;
+  getAllAsync<T>(source: string): Promise<T[]>;
+}
+
+export interface DatabaseSession extends DatabaseExecutor {
+  isInTransactionAsync(): Promise<boolean>;
+  withExclusiveTransactionAsync?(task: (txn: DatabaseExecutor) => Promise<void>): Promise<void>;
+  withTransactionAsync(task: () => Promise<void>): Promise<void>;
+}
+
+export type OrderStatus = 'active' | 'paid' | 'cancelled';
+
+export interface Product {
+  id: number;
+  name: string;
+  price: number;
+  category: string;
+  isAvailable: boolean;
+}
+
+export interface CreateProductInput {
+  name: string;
+  price: number;
+  category: string;
+  isAvailable?: boolean;
+}
+
+export interface UpdateProductInput {
+  name?: string;
+  price?: number;
+  category?: string;
+  isAvailable?: boolean;
+}
+
+export interface ProductFilter {
+  category?: string;
+  onlyAvailable?: boolean;
+  search?: string;
+}
+
+export interface Order {
+  id: number;
+  tableNumber: number | null;
+  note: string | null;
+  status: OrderStatus;
+  createdAt: string;
+  paidAt: string | null;
+  total: number;
+  cashReceived: number | null;
+  changeAmount: number | null;
+}
+
+export interface OrderItem {
+  id: number;
+  orderId: number;
+  productId: number | null;
+  productName: string;
+  unitPrice: number;
+  quantity: number;
+}
+
+export interface OrderWithItems extends Order {
+  items: OrderItem[];
+}
+
+export interface ActiveOrderSummary {
+  orderId: number;
+  tableNumber: number | null;
+  note: string | null;
+  total: number;
+  itemCount: number;
+  createdAt: string;
+}
+
+export interface CreateOrderInput {
+  tableNumber: number | null;
+  note?: string | null;
+  createdAt?: string;
+}
+
+export interface OrderFilter {
+  status?: OrderStatus;
+  tableNumber?: number | null;
+  paidFrom?: string;
+  paidTo?: string;
+  createdFrom?: string;
+  createdTo?: string;
+}
+
+export interface PayOrderInput {
+  cashReceived: number;
+  paidAt?: string;
+}
+
+export interface DateRangeFilter {
+  startIso: string;
+  endIso: string;
+}
+
+export interface TopSellingProduct {
+  productName: string;
+  quantitySold: number;
+  revenue: number;
+}
+
+export interface DailyReport {
+  totalRevenue: number;
+  paidTransactionCount: number;
+  topProducts: TopSellingProduct[];
+  paidOrders: Order[];
+  unpaidOrders: ActiveOrderSummary[];
+  unpaidTotal: number;
+}

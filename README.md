@@ -1,0 +1,89 @@
+# NotaKu
+
+Aplikasi kasir Android offline-first untuk satu warkop (18 meja, pembayaran tunai). Dibangun dengan React Native, Expo (SDK 58), TypeScript, Expo Router, dan `expo-sqlite`.
+
+## Fitur Utama
+
+- **Denah 18 Meja dan Bawa Pulang:** Grid 3x6 untuk Meja 1 sampai 18 ditambah kotak Bawa Pulang. Satu meja hanya dapat memiliki satu pesanan aktif pada satu waktu, sedangkan Bawa Pulang mendukung banyak pesanan aktif sekaligus.
+- **Pemesanan Cepat:** Tambah item dari katalog dengan sekali tap disertai umpan balik haptic ringan, ubah jumlah dengan stepper, tambah catatan pelanggan, dan batalkan pesanan dengan dialog konfirmasi. Perubahan disimpan langsung ke SQLite agar aman jika aplikasi tertutup paksa.
+- **Pembayaran Tunai dan Struk:** Input nominal uang diterima dengan tombol nominal cepat (`Uang Pas`, `10rb`, `20rb`, `50rb`, `100rb`), perhitungan kembalian otomatis, nama warkop yang dapat diatur, serta opsi bagikan struk sebagai gambar PNG atau teks melalui share sheet Android.
+- **Katalog Produk:** Tambah, ubah, dan hapus produk (harga disimpan sebagai integer rupiah), pencarian produk, filter kategori (`Kopi`, `Minuman Lain`, `Makanan`, `Rokok`, `Lainnya`), status tersedia/habis, serta seed 12 produk contoh saat inisialisasi awal.
+- **Laporan Harian:** Filter tanggal berdasarkan zona waktu perangkat (`Hari ini`, `Kemarin`, atau pilih tanggal), total penjualan hanya dari pesanan berstatus `paid`, daftar produk terlaris berdasarkan jumlah terjual, daftar terpisah pesanan `active` yang belum dibayar, dan pratinjau ulang struk transaksi lunas.
+
+## Struktur Folder
+
+```text
+Notaku/
+├── app.json
+├── eas.json
+├── package.json
+├── tsconfig.json
+├── assets/
+├── docs/
+│   ├── PRD.md
+│   └── DESIGN.md
+├── src/
+│   ├── app/                  # Rute layar Expo Router
+│   │   ├── _layout.tsx       # Font Plus Jakarta Sans & inisialisasi SQLite
+│   │   ├── index.tsx         # Layar utama: denah 18 meja & Bawa Pulang
+│   │   ├── orders/
+│   │   │   ├── [id].tsx      # Layar pesanan & rincian item
+│   │   │   ├── pay.tsx       # Layar pembayaran tunai
+│   │   │   ├── receipt.tsx   # Layar struk & bagikan gambar/teks
+│   │   │   └── takeaway.tsx  # Daftar pesanan Bawa Pulang aktif
+│   │   ├── products/
+│   │   │   ├── index.tsx     # Daftar katalog produk
+│   │   │   └── form.tsx      # Form tambah/ubah/hapus produk
+│   │   └── reports/
+│   │       └── index.tsx     # Layar laporan penjualan harian
+│   ├── components/           # ConfirmDialog & DatePickerModal
+│   ├── constants/theme.ts    # Token warna, tipografi, jarak, radius, dan ukuran
+│   ├── db/                   # Koneksi SQLite, skema migrasi, dan seed produk
+│   ├── repositories/         # Lapisan CRUD & query SQLite terpisah dari UI
+│   ├── types/database.ts     # Tipe domain TypeScript
+│   └── utils/                # Format rupiah/tanggal, pengaturan, haptic, error
+└── tests/
+    └── database.test.mjs     # Unit test SQLite (node:test + node:sqlite)
+```
+
+## Menjalankan Proyek
+
+Pastikan Node.js terpasang (`v24` atau sesuai versi proyek), lalu instal dependensi:
+
+```bash
+npm install
+```
+
+Jalankan server pengembangan Expo untuk uji coba di HP Android via aplikasi **Expo Go**:
+
+```bash
+npx expo start
+```
+
+Jika HP dan komputer berada di jaringan yang berbeda, gunakan mode tunnel:
+
+```bash
+npx expo start --tunnel
+```
+
+## Pemeriksaan dan Unit Test
+
+```bash
+npm test          # Menjalankan 9 unit test SQLite (schema, transaksi, laporan, format)
+npm run typecheck # Pemeriksaan tipe TypeScript (tsc --noEmit)
+npm run doctor    # Validasi konfigurasi Expo SDK 58 (expo-doctor)
+```
+
+## Build APK Android (EAS Build)
+
+Profil `preview` di `eas.json` sudah dikonfigurasi untuk menghasilkan file `.apk`:
+
+```bash
+npx eas-cli login
+npm run build:apk
+```
+
+## Dokumentasi
+
+- [PRD NotaKu](docs/PRD.md)
+- [NotaKu Design Guide](docs/DESIGN.md)

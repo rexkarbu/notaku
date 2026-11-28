@@ -1,0 +1,480 @@
+import { runTransaction } from '../db/migrations';
+import type {
+  ActiveOrderSummary,
+  CreateOrderInput,
+  DatabaseExecutor,
+  DatabaseSession,
+  Order,
+  OrderFilter,
+  OrderItem,
+  OrderStatus,
+  OrderWithItems,
+  PayOrderInput,
+  SQLiteParam,
+} from '../types/database';
+import {
+  assertIntegerRupiah,
+  assertNonNegativeInteger,
+  assertPositiveInteger,
+  assertValidTableNumber,
+  normalizeNote,
+} from './validation';
+
+interface OrderRow {
+  id: number;
+  table_number: number | null;
+  note: string | null;
+  status: OrderStatus;
+  created_at: string;
+  paid_at: string | null;
+  total: number;
+  cash_received: number | null;
+  change_amount: number | null;
+}
+
+interface OrderItemRow {
+  id: number;
+  order_id: number;
+  product_id: number | null;
+  product_name: string;
+  unit_price: number;
+  quantity: number;
+}
+
+interface ActiveOrderSummaryRow {
+  order_id: number;
+  table_number: number | null;
+  note: string | null;
+  total: number;
+  item_count: number;
+  created_at: string;
+}
+
+function mapOrder(row: OrderRow): Order {
+  return {
+    id: row.id,
+    tableNumber: row.table_number,
+    note: row.note,
+    status: row.status,
+    createdAt: row.created_at,
+    paidAt: row.paid_at,
+    total: row.total,
+    cashReceived: row.cash_received,
+    changeAmount: row.change_amount,
+  };
+}
+
+function mapOrderItem(row: OrderItemRow): OrderItem {
+  return {
+    id: row.id,
+    orderId: row.order_id,
+    productId: row.product_id,
+    productName: row.product_name,
+    unitPrice: row.unit_price,
+    quantity: row.quantity,
+  };
+}
+
+const ORDER_SELECT = `
+  SELECT id, table_number, note, status, created_at, paid_at, total, cash_received, change_amount
+  FROM orders
+`;
+
+async function fetchOrderRow(db: DatabaseExecutor, orderId: number): Promise<OrderRow | null> {
+  return db.getFirstAsync<OrderRow>(`${ORDER_SELECT} WHERE id = ?`, [orderId]);
+}
+
+async function fetchActiveOrderRow(db: DatabaseExecutor, orderId: number): Promise<OrderRow> {
+  const row = await fetchOrderRow(db, orderId);
+  if (!row) {
+    throw new Error('Pesanan tidak ditemukan.');
+  }
+  if (row.status !== 'active') {
+    throw new Error('Pesanan sudah ditutup dan tidak dapat diubah.');
+  }
+  return row;
+}
+
+async function fetchOrderWithItems(
+  db: DatabaseExecutor,
+  orderId: number
+): Promise<OrderWithItems | null> {
+  const row = await fetchOrderRow(db, orderId);
+  if (!row) {
+    return null;
+  }
+
+  const itemRows = await db.getAllAsync<OrderItemRow>(
+    `SELECT id, order_id, product_id, product_name, unit_price, quantity
+     FROM order_items
+     WHERE order_id = ?
+     ORDER BY id ASC`,
+    [orderId]
+  );
+
+  return {
+    ...mapOrder(row),
+    items: itemRows.map(mapOrderItem),
+  };
+}
+
+async function recalculateOrderTotal(db: DatabaseExecutor, orderId: number): Promise<void> {
+  await db.runAsync(
+    `UPDATE orders
+     SET total = COALESCE(
+       (SELECT SUM(unit_price * quantity) FROM order_items WHERE order_id = ?),
+       0
+     )
+     WHERE id = ?`,
+    [orderId, orderId]
+  );
+}
+
+function isActiveTableUniqueError(error: unknown): boolean {
+  if (!(error instanceof Error)) {
+    return false;
+  }
+  return (
+    error.message.includes('idx_orders_one_active_per_table') ||
+    error.message.includes('UNIQUE constraint failed: orders.table_number')
+  );
+}
+
+export async function createOrder(
+  db: DatabaseSession,
+  input: CreateOrderInput
+): Promise<Order> {
+  const tableNumber = assertValidTableNumber(input.tableNumber);
+  const note = normalizeNote(input.note);
+  const createdAt = input.createdAt ?? new Date().toISOString();
+
+  return runTransaction(db, async (tx) => {
+    if (tableNumber !== null) {
+      const existing = await tx.getFirstAsync<{ id: number }>(
+        "SELECT id FROM orders WHERE table_number = ? AND status = 'active'",
+        [tableNumber]
+      );
+      if (existing) {
+        throw new Error(
+          `Meja ${tableNumber} masih punya pesanan aktif. Buka pesanannya untuk menambah item.`
+        );
+      }
+    }
+
+    try {
+      const result = await tx.runAsync(
+        `INSERT INTO orders (table_number, note, status, created_at, total)
+         VALUES (?, ?, 'active', ?, 0)`,
+        [tableNumber, note, createdAt]
+      );
+
+      const created = await fetchOrderRow(tx, result.lastInsertRowId);
+      if (!created) {
+        throw new Error('Gagal membaca pesanan yang baru dibuat.');
+      }
+      return mapOrder(created);
+    } catch (error) {
+      if (tableNumber !== null && isActiveTableUniqueError(error)) {
+        throw new Error(
+          `Meja ${tableNumber} masih punya pesanan aktif. Buka pesanannya untuk menambah item.`
+        );
+      }
+      throw error;
+    }
+  });
+}
+
+export async function getOrderById(
+  db: DatabaseExecutor,
+  orderId: number
+): Promise<OrderWithItems | null> {
+  const validOrderId = assertPositiveInteger(orderId, 'ID pesanan');
+  return fetchOrderWithItems(db, validOrderId);
+}
+
+export async function getActiveOrderByTable(
+  db: DatabaseExecutor,
+  tableNumber: number
+): Promise<OrderWithItems | null> {
+  const validTable = assertValidTableNumber(tableNumber);
+  if (validTable === null) {
+    throw new Error('Nomor meja harus diisi antara 1 sampai 18.');
+  }
+
+  const row = await db.getFirstAsync<{ id: number }>(
+    "SELECT id FROM orders WHERE table_number = ? AND status = 'active'",
+    [validTable]
+  );
+  if (!row) {
+    return null;
+  }
+  return fetchOrderWithItems(db, row.id);
+}
+
+export async function listActiveOrders(db: DatabaseExecutor): Promise<ActiveOrderSummary[]> {
+  const rows = await db.getAllAsync<ActiveOrderSummaryRow>(
+    `SELECT
+       o.id AS order_id,
+       o.table_number,
+       o.note,
+       o.total,
+       COALESCE(SUM(oi.quantity), 0) AS item_count,
+       o.created_at
+     FROM orders o
+     LEFT JOIN order_items oi ON oi.order_id = o.id
+     WHERE o.status = 'active'
+     GROUP BY o.id
+     ORDER BY o.table_number IS NULL ASC, o.table_number ASC, o.created_at ASC, o.id ASC`
+  );
+
+  return rows.map((row) => ({
+    orderId: row.order_id,
+    tableNumber: row.table_number,
+    note: row.note,
+    total: row.total,
+    itemCount: row.item_count,
+    createdAt: row.created_at,
+  }));
+}
+
+export async function listOrders(
+  db: DatabaseExecutor,
+  filter?: OrderFilter
+): Promise<Order[]> {
+  const clauses: string[] = [];
+  const params: SQLiteParam[] = [];
+
+  if (filter?.status !== undefined) {
+    clauses.push('status = ?');
+    params.push(filter.status);
+  }
+
+  if (filter?.tableNumber !== undefined) {
+    if (filter.tableNumber === null) {
+      clauses.push('table_number IS NULL');
+    } else {
+      clauses.push('table_number = ?');
+      params.push(assertValidTableNumber(filter.tableNumber));
+    }
+  }
+
+  if (filter?.paidFrom !== undefined) {
+    clauses.push('paid_at >= ?');
+    params.push(filter.paidFrom);
+  }
+
+  if (filter?.paidTo !== undefined) {
+    clauses.push('paid_at < ?');
+    params.push(filter.paidTo);
+  }
+
+  if (filter?.createdFrom !== undefined) {
+    clauses.push('created_at >= ?');
+    params.push(filter.createdFrom);
+  }
+
+  if (filter?.createdTo !== undefined) {
+    clauses.push('created_at < ?');
+    params.push(filter.createdTo);
+  }
+
+  const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+  const rows = await db.getAllAsync<OrderRow>(
+    `${ORDER_SELECT} ${where} ORDER BY created_at DESC, id DESC`,
+    params
+  );
+
+  return rows.map(mapOrder);
+}
+
+export async function updateOrderNote(
+  db: DatabaseSession,
+  orderId: number,
+  note: string | null
+): Promise<Order> {
+  const validOrderId = assertPositiveInteger(orderId, 'ID pesanan');
+  const normalized = normalizeNote(note);
+
+  return runTransaction(db, async (tx) => {
+    await fetchActiveOrderRow(tx, validOrderId);
+    await tx.runAsync('UPDATE orders SET note = ? WHERE id = ?', [normalized, validOrderId]);
+    const updated = await fetchOrderRow(tx, validOrderId);
+    if (!updated) {
+      throw new Error('Pesanan tidak ditemukan.');
+    }
+    return mapOrder(updated);
+  });
+}
+
+export async function addOrderItem(
+  db: DatabaseSession,
+  orderId: number,
+  productId: number,
+  quantity = 1
+): Promise<OrderWithItems> {
+  const validOrderId = assertPositiveInteger(orderId, 'ID pesanan');
+  const validProductId = assertPositiveInteger(productId, 'ID produk');
+  const validQuantity = assertPositiveInteger(quantity, 'Jumlah item');
+
+  return runTransaction(db, async (tx) => {
+    await fetchActiveOrderRow(tx, validOrderId);
+
+    const product = await tx.getFirstAsync<{
+      id: number;
+      name: string;
+      price: number;
+      is_available: number;
+    }>('SELECT id, name, price, is_available FROM products WHERE id = ?', [validProductId]);
+
+    if (!product) {
+      throw new Error('Produk tidak ditemukan.');
+    }
+    if (product.is_available !== 1) {
+      throw new Error('Produk sedang habis dan tidak dapat ditambahkan.');
+    }
+
+    // Match copied snapshot fields so a mid-order catalog price change creates a distinct line item.
+    const existingItem = await tx.getFirstAsync<{ id: number }>(
+      `SELECT id FROM order_items
+       WHERE order_id = ? AND product_id = ? AND product_name = ? AND unit_price = ?`,
+      [validOrderId, product.id, product.name, product.price]
+    );
+
+    if (existingItem) {
+      await tx.runAsync('UPDATE order_items SET quantity = quantity + ? WHERE id = ?', [
+        validQuantity,
+        existingItem.id,
+      ]);
+    } else {
+      await tx.runAsync(
+        `INSERT INTO order_items (order_id, product_id, product_name, unit_price, quantity)
+         VALUES (?, ?, ?, ?, ?)`,
+        [validOrderId, product.id, product.name, product.price, validQuantity]
+      );
+    }
+
+    await recalculateOrderTotal(tx, validOrderId);
+
+    const updated = await fetchOrderWithItems(tx, validOrderId);
+    if (!updated) {
+      throw new Error('Pesanan tidak ditemukan.');
+    }
+    return updated;
+  });
+}
+
+export async function updateOrderItemQuantity(
+  db: DatabaseSession,
+  orderId: number,
+  orderItemId: number,
+  quantity: number
+): Promise<OrderWithItems> {
+  const validOrderId = assertPositiveInteger(orderId, 'ID pesanan');
+  const validOrderItemId = assertPositiveInteger(orderItemId, 'ID item pesanan');
+  const validQuantity = assertNonNegativeInteger(quantity, 'Jumlah item');
+
+  return runTransaction(db, async (tx) => {
+    await fetchActiveOrderRow(tx, validOrderId);
+
+    const result =
+      validQuantity === 0
+        ? await tx.runAsync('DELETE FROM order_items WHERE id = ? AND order_id = ?', [
+            validOrderItemId,
+            validOrderId,
+          ])
+        : await tx.runAsync('UPDATE order_items SET quantity = ? WHERE id = ? AND order_id = ?', [
+            validQuantity,
+            validOrderItemId,
+            validOrderId,
+          ]);
+
+    if (result.changes === 0) {
+      throw new Error('Item pesanan tidak ditemukan.');
+    }
+
+    await recalculateOrderTotal(tx, validOrderId);
+
+    const updated = await fetchOrderWithItems(tx, validOrderId);
+    if (!updated) {
+      throw new Error('Pesanan tidak ditemukan.');
+    }
+    return updated;
+  });
+}
+
+export async function removeOrderItem(
+  db: DatabaseSession,
+  orderId: number,
+  orderItemId: number
+): Promise<OrderWithItems> {
+  return updateOrderItemQuantity(db, orderId, orderItemId, 0);
+}
+
+export async function payOrder(
+  db: DatabaseSession,
+  orderId: number,
+  input: PayOrderInput
+): Promise<OrderWithItems> {
+  const validOrderId = assertPositiveInteger(orderId, 'ID pesanan');
+  const cashReceived = assertIntegerRupiah(input.cashReceived, 'Uang diterima');
+  const paidAt = input.paidAt ?? new Date().toISOString();
+
+  return runTransaction(db, async (tx) => {
+    const order = await fetchOrderWithItems(tx, validOrderId);
+    if (!order) {
+      throw new Error('Pesanan tidak ditemukan.');
+    }
+    if (order.status !== 'active') {
+      throw new Error('Pesanan sudah ditutup dan tidak dapat dibayar.');
+    }
+    if (order.items.length === 0) {
+      throw new Error('Pesanan kosong tidak dapat dibayar.');
+    }
+
+    const computedTotal = order.items.reduce(
+      (sum, item) => sum + item.unitPrice * item.quantity,
+      0
+    );
+    if (cashReceived < computedTotal) {
+      throw new Error('Uang diterima kurang dari total pesanan.');
+    }
+
+    const changeAmount = cashReceived - computedTotal;
+    await tx.runAsync(
+      `UPDATE orders
+       SET status = 'paid', total = ?, paid_at = ?, cash_received = ?, change_amount = ?
+       WHERE id = ? AND status = 'active'`,
+      [computedTotal, paidAt, cashReceived, changeAmount, validOrderId]
+    );
+
+    const updated = await fetchOrderWithItems(tx, validOrderId);
+    if (!updated) {
+      throw new Error('Pesanan tidak ditemukan.');
+    }
+    return updated;
+  });
+}
+
+export async function cancelOrder(db: DatabaseSession, orderId: number): Promise<Order> {
+  const validOrderId = assertPositiveInteger(orderId, 'ID pesanan');
+
+  return runTransaction(db, async (tx) => {
+    await fetchActiveOrderRow(tx, validOrderId);
+
+    await tx.runAsync("UPDATE orders SET status = 'cancelled' WHERE id = ? AND status = 'active'", [
+      validOrderId,
+    ]);
+
+    const updated = await fetchOrderRow(tx, validOrderId);
+    if (!updated) {
+      throw new Error('Pesanan tidak ditemukan.');
+    }
+    return mapOrder(updated);
+  });
+}
+
+export async function deleteOrder(db: DatabaseExecutor, orderId: number): Promise<boolean> {
+  const validOrderId = assertPositiveInteger(orderId, 'ID pesanan');
+  const result = await db.runAsync('DELETE FROM orders WHERE id = ?', [validOrderId]);
+  return result.changes > 0;
+}
