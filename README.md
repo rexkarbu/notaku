@@ -74,9 +74,18 @@ npm run typecheck # Pemeriksaan tipe TypeScript (tsc --noEmit)
 npm run doctor    # Validasi konfigurasi Expo SDK 58 (expo-doctor)
 ```
 
-## Build APK Android (EAS Build)
+## Build APK Android
 
-Profil `preview` di `eas.json` sudah dikonfigurasi untuk menghasilkan file `.apk`:
+### 1. Lewat GitHub Actions (Otomatis ke GitHub Releases)
+
+Workflow [Build Android Release APK](.github/workflows/release-apk.yml) membangun `app-release.apk` di runner Linux dan melampirkannya ke **GitHub Releases**:
+
+- Otomatis saat push tag `v*` (contoh: `git tag v1.0.0 && git push origin v1.0.0`)
+- Atau manual lewat tab **Actions -> Build Android Release APK -> Run workflow**
+
+### 2. Lewat EAS Build
+
+Profil `preview` di `eas.json` juga sudah dikonfigurasi untuk menghasilkan file `.apk`:
 
 ```bash
 npx eas-cli login
