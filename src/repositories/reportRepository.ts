@@ -28,41 +28,39 @@ export async function getDailyReport(
   db: DatabaseExecutor,
   range: DateRangeFilter
 ): Promise<DailyReport> {
-  const [paidRows, topProductRows, unpaidRows] = await Promise.all([
-    db.getAllAsync<OrderRow>(
-      `${ORDER_SELECT}
-       WHERE status = 'paid' AND paid_at >= ? AND paid_at < ?
-       ORDER BY paid_at DESC, id DESC`,
-      [range.startIso, range.endIso]
-    ),
-    db.getAllAsync<TopProductRow>(
-      `SELECT
-         oi.product_name AS product_name,
-         CAST(COALESCE(SUM(oi.quantity), 0) AS INTEGER) AS quantity_sold,
-         CAST(COALESCE(SUM(oi.unit_price * oi.quantity), 0) AS INTEGER) AS revenue
-       FROM order_items oi
-       INNER JOIN orders o ON o.id = oi.order_id
-       WHERE o.status = 'paid' AND o.paid_at >= ? AND o.paid_at < ?
-       GROUP BY oi.product_name
-       ORDER BY quantity_sold DESC, revenue DESC, oi.product_name ASC`,
-      [range.startIso, range.endIso]
-    ),
-    db.getAllAsync<ActiveOrderSummaryRow>(
-      `SELECT
-         o.id AS order_id,
-         o.table_number,
-         o.note,
-         o.total,
-         CAST(COALESCE(SUM(oi.quantity), 0) AS INTEGER) AS item_count,
-         o.created_at
-       FROM orders o
-       LEFT JOIN order_items oi ON oi.order_id = o.id
-       WHERE o.status = 'active' AND o.created_at >= ? AND o.created_at < ?
-       GROUP BY o.id
-       ORDER BY o.created_at DESC, o.id DESC`,
-      [range.startIso, range.endIso]
-    ),
-  ]);
+  const paidRows = await db.getAllAsync<OrderRow>(
+    `${ORDER_SELECT}
+     WHERE status = 'paid' AND paid_at >= ? AND paid_at < ?
+     ORDER BY paid_at DESC, id DESC`,
+    [range.startIso, range.endIso]
+  );
+  const topProductRows = await db.getAllAsync<TopProductRow>(
+    `SELECT
+       oi.product_name AS product_name,
+       CAST(COALESCE(SUM(oi.quantity), 0) AS INTEGER) AS quantity_sold,
+       CAST(COALESCE(SUM(oi.unit_price * oi.quantity), 0) AS INTEGER) AS revenue
+     FROM order_items oi
+     INNER JOIN orders o ON o.id = oi.order_id
+     WHERE o.status = 'paid' AND o.paid_at >= ? AND o.paid_at < ?
+     GROUP BY oi.product_name
+     ORDER BY quantity_sold DESC, revenue DESC, oi.product_name ASC`,
+    [range.startIso, range.endIso]
+  );
+  const unpaidRows = await db.getAllAsync<ActiveOrderSummaryRow>(
+    `SELECT
+       o.id AS order_id,
+       o.table_number,
+       o.note,
+       o.total,
+       CAST(COALESCE(SUM(oi.quantity), 0) AS INTEGER) AS item_count,
+       o.created_at
+     FROM orders o
+     LEFT JOIN order_items oi ON oi.order_id = o.id
+     WHERE o.status = 'active' AND o.created_at >= ? AND o.created_at < ?
+     GROUP BY o.id
+     ORDER BY o.created_at DESC, o.id DESC`,
+    [range.startIso, range.endIso]
+  );
 
   const paidOrders = paidRows.map(mapOrder);
 

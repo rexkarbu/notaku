@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -127,15 +127,24 @@ export default function ReportsScreen() {
     weeklyRangeInfo.startDate,
   ]);
 
+  const loadRequestIdRef = useRef(0);
+
   const loadReport = useCallback(async () => {
+    const requestId = ++loadRequestIdRef.current;
     setError(null);
     try {
       const data = await getDailyReport(db, activeRange);
-      setReport(data);
+      if (loadRequestIdRef.current === requestId) {
+        setReport(data);
+      }
     } catch {
-      setError('Gagal memuat laporan penjualan. Coba lagi.');
+      if (loadRequestIdRef.current === requestId) {
+        setError('Gagal memuat laporan penjualan. Coba lagi.');
+      }
     } finally {
-      setLoading(false);
+      if (loadRequestIdRef.current === requestId) {
+        setLoading(false);
+      }
     }
   }, [activeRange, db]);
 
@@ -146,7 +155,9 @@ export default function ReportsScreen() {
         setFlashMessageState(pending);
       }
       const currentToday = getTodayLocalDate();
-      setTodayDate(currentToday);
+      setTodayDate((prev) =>
+        isSameLocalDate(prev, currentToday) ? prev : currentToday
+      );
       void loadReport();
     }, [loadReport])
   );
