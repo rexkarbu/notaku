@@ -2,7 +2,14 @@ import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useMemo, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { Colors, Radius, Sizes, Spacing, Typography } from '@/constants/theme';
+import {
+  Radius,
+  Sizes,
+  Spacing,
+  type ThemeColors,
+  Typography,
+} from '@/constants/theme';
+import { useTheme } from '@/context/ThemeContext';
 import {
   type LocalDateParts,
   compareLocalDate,
@@ -50,6 +57,8 @@ export function DatePickerModal({
   onSelect,
   onClose,
 }: DatePickerModalProps) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const [cursorYear, setCursorYear] = useState(selectedDate.year);
   const [cursorMonth, setCursorMonth] = useState(selectedDate.month);
 
@@ -113,7 +122,7 @@ export function DatePickerModal({
               <Ionicons
                 name="chevron-back"
                 size={Sizes.iconButton}
-                color={Colors.tinta}
+                color={colors.tintaInk}
               />
             </Pressable>
 
@@ -135,7 +144,7 @@ export function DatePickerModal({
               <Ionicons
                 name="chevron-forward"
                 size={Sizes.iconButton}
-                color={canGoNextMonth ? Colors.tinta : Colors.abu}
+                color={canGoNextMonth ? colors.tintaInk : colors.abu}
               />
             </Pressable>
           </View>
@@ -239,124 +248,125 @@ export function DatePickerModal({
   );
 }
 
-const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: Colors.scrim,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: Spacing.lg,
-  },
-  card: {
-    width: '100%',
-    maxWidth: Sizes.modalMaxWidth,
-    backgroundColor: Colors.putih,
-    borderRadius: Radius.card,
-    borderWidth: Sizes.borderWidth,
-    borderColor: Colors.garis,
-    padding: Spacing.lg,
-    gap: Spacing.md,
-  },
-  monthHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.sm,
-  },
-  navButton: {
-    width: Sizes.touchMin,
-    height: Sizes.touchMin,
-    borderRadius: Radius.button,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  navButtonDisabled: {
-    opacity: 0.45,
-  },
-  pressedSurface: {
-    backgroundColor: Colors.kertas,
-  },
-  monthTitle: {
-    ...Typography.sectionTitle,
-    color: Colors.arang,
-    textAlign: 'center',
-    flex: 1,
-  },
-  weekdayRow: {
-    flexDirection: 'row',
-  },
-  weekdayLabel: {
-    flex: 1,
-    ...Typography.caption,
-    color: Colors.abu,
-    textAlign: 'center',
-  },
-  calendarGrid: {
-    gap: Spacing.xs,
-  },
-  weekRow: {
-    flexDirection: 'row',
-    gap: Spacing.xs,
-  },
-  dayCellSpacer: {
-    flex: 1,
-    minHeight: Sizes.calendarCellMinHeight,
-  },
-  dayCell: {
-    flex: 1,
-    minHeight: Sizes.calendarCellMinHeight,
-    borderRadius: Radius.button,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  dayCellToday: {
-    borderWidth: Sizes.borderWidth,
-    borderColor: Colors.tinta,
-  },
-  dayCellSelected: {
-    backgroundColor: Colors.tinta,
-  },
-  dayText: {
-    ...Typography.labelBold,
-    color: Colors.arang,
-    fontVariant: ['tabular-nums'],
-  },
-  dayTextDisabled: {
-    color: Colors.abu,
-    opacity: 0.45,
-  },
-  dayTextSelected: {
-    color: Colors.putih,
-  },
-  footer: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-    marginTop: Spacing.xs,
-  },
-  footerButton: {
-    flex: 1,
-    minHeight: Sizes.touchMin,
-    borderRadius: Radius.button,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: Spacing.md,
-  },
-  todayButton: {
-    backgroundColor: Colors.putih,
-    borderWidth: Sizes.secondaryBorderWidth,
-    borderColor: Colors.tinta,
-  },
-  todayButtonText: {
-    ...Typography.labelBold,
-    color: Colors.tinta,
-  },
-  cancelButton: {
-    backgroundColor: Colors.putih,
-    borderWidth: Sizes.borderWidth,
-    borderColor: Colors.garis,
-  },
-  cancelButtonText: {
-    ...Typography.labelBold,
-    color: Colors.arang,
-  },
-});
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
+    backdrop: {
+      flex: 1,
+      backgroundColor: colors.scrim,
+      justifyContent: 'center',
+      alignItems: 'center',
+      paddingHorizontal: Spacing.lg,
+    },
+    card: {
+      width: '100%',
+      maxWidth: Sizes.modalMaxWidth,
+      backgroundColor: colors.putih,
+      borderRadius: Radius.card,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.garis,
+      padding: Spacing.lg,
+      gap: Spacing.md,
+    },
+    monthHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: Spacing.sm,
+    },
+    navButton: {
+      width: Sizes.touchMin,
+      height: Sizes.touchMin,
+      borderRadius: Radius.button,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    navButtonDisabled: {
+      opacity: 0.45,
+    },
+    pressedSurface: {
+      backgroundColor: colors.surfacePressed,
+    },
+    monthTitle: {
+      ...Typography.sectionTitle,
+      color: colors.arang,
+      textAlign: 'center',
+      flex: 1,
+    },
+    weekdayRow: {
+      flexDirection: 'row',
+    },
+    weekdayLabel: {
+      flex: 1,
+      ...Typography.caption,
+      color: colors.abu,
+      textAlign: 'center',
+    },
+    calendarGrid: {
+      gap: Spacing.xs,
+    },
+    weekRow: {
+      flexDirection: 'row',
+      gap: Spacing.xs,
+    },
+    dayCellSpacer: {
+      flex: 1,
+      minHeight: Sizes.calendarCellMinHeight,
+    },
+    dayCell: {
+      flex: 1,
+      minHeight: Sizes.calendarCellMinHeight,
+      borderRadius: Radius.button,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    dayCellToday: {
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.tintaInk,
+    },
+    dayCellSelected: {
+      backgroundColor: colors.tinta,
+    },
+    dayText: {
+      ...Typography.labelBold,
+      color: colors.arang,
+      fontVariant: ['tabular-nums'],
+    },
+    dayTextDisabled: {
+      color: colors.abu,
+      opacity: 0.45,
+    },
+    dayTextSelected: {
+      color: colors.onSolid,
+    },
+    footer: {
+      flexDirection: 'row',
+      gap: Spacing.sm,
+      marginTop: Spacing.xs,
+    },
+    footerButton: {
+      flex: 1,
+      minHeight: Sizes.touchMin,
+      borderRadius: Radius.button,
+      justifyContent: 'center',
+      alignItems: 'center',
+      paddingHorizontal: Spacing.md,
+    },
+    todayButton: {
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.secondaryBorderWidth,
+      borderColor: colors.tintaInk,
+    },
+    todayButtonText: {
+      ...Typography.labelBold,
+      color: colors.tintaInk,
+    },
+    cancelButton: {
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.controlBorder,
+    },
+    cancelButtonText: {
+      ...Typography.labelBold,
+      color: colors.arang,
+    },
+  });

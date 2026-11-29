@@ -8,11 +8,18 @@ import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { SQLiteProvider, type SQLiteDatabase } from 'expo-sqlite';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import { Colors, Radius, Sizes, Spacing, Typography } from '@/constants/theme';
+import {
+  Radius,
+  Sizes,
+  Spacing,
+  type ThemeColors,
+  Typography,
+} from '@/constants/theme';
+import { ThemeProvider, useTheme } from '@/context/ThemeContext';
 import { DATABASE_NAME, migrateDatabase, seedSampleProducts } from '@/db';
 import { formatFriendlyError } from '@/utils/feedback';
 
@@ -23,7 +30,10 @@ async function initializeDatabase(db: SQLiteDatabase): Promise<void> {
   await seedSampleProducts(db);
 }
 
-export default function RootLayout() {
+function RootNavigator() {
+  const { colors, isDark, hydrated } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
+
   const [fontsLoaded, fontError] = useFonts({
     PlusJakartaSans_500Medium,
     PlusJakartaSans_700Bold,
@@ -46,18 +56,18 @@ export default function RootLayout() {
   }, []);
 
   useEffect(() => {
-    if (fontsLoaded || fontError) {
+    if ((fontsLoaded || fontError) && hydrated) {
       void SplashScreen.hideAsync();
     }
-  }, [fontsLoaded, fontError]);
+  }, [fontsLoaded, fontError, hydrated]);
 
-  if (!fontsLoaded && !fontError) {
+  if ((!fontsLoaded && !fontError) || !hydrated) {
     return null;
   }
 
   return (
-    <SafeAreaProvider>
-      <StatusBar style="dark" />
+    <>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
       {dbError ? (
         <View style={styles.errorContainer}>
           <Text style={styles.errorTitle}>Database tidak dapat dibuka</Text>
@@ -95,47 +105,58 @@ export default function RootLayout() {
             screenOptions={{
               headerShown: false,
               animation: reduceMotion ? 'none' : 'default',
-              contentStyle: { backgroundColor: Colors.kertas },
+              contentStyle: { backgroundColor: colors.kertas },
             }}
           />
         </SQLiteProvider>
       )}
+    </>
+  );
+}
+
+export default function RootLayout() {
+  return (
+    <SafeAreaProvider>
+      <ThemeProvider>
+        <RootNavigator />
+      </ThemeProvider>
     </SafeAreaProvider>
   );
 }
 
-const styles = StyleSheet.create({
-  errorContainer: {
-    flex: 1,
-    backgroundColor: Colors.kertas,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: Spacing.xl,
-    gap: Spacing.md,
-  },
-  errorTitle: {
-    ...Typography.screenTitle,
-    color: Colors.arang,
-    textAlign: 'center',
-  },
-  errorMessage: {
-    ...Typography.body,
-    color: Colors.abu,
-    textAlign: 'center',
-  },
-  retryButton: {
-    minHeight: Sizes.primaryButtonHeight,
-    paddingHorizontal: Spacing.xl,
-    borderRadius: Radius.button,
-    backgroundColor: Colors.tinta,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  retryButtonPressed: {
-    backgroundColor: Colors.tintaPressed,
-  },
-  retryButtonText: {
-    ...Typography.bodyBold,
-    color: Colors.putih,
-  },
-});
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
+    errorContainer: {
+      flex: 1,
+      backgroundColor: colors.kertas,
+      justifyContent: 'center',
+      alignItems: 'center',
+      padding: Spacing.xl,
+      gap: Spacing.md,
+    },
+    errorTitle: {
+      ...Typography.screenTitle,
+      color: colors.arang,
+      textAlign: 'center',
+    },
+    errorMessage: {
+      ...Typography.body,
+      color: colors.abu,
+      textAlign: 'center',
+    },
+    retryButton: {
+      minHeight: Sizes.primaryButtonHeight,
+      paddingHorizontal: Spacing.xl,
+      borderRadius: Radius.button,
+      backgroundColor: colors.tinta,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    retryButtonPressed: {
+      backgroundColor: colors.tintaPressed,
+    },
+    retryButtonText: {
+      ...Typography.bodyBold,
+      color: colors.onSolid,
+    },
+  });

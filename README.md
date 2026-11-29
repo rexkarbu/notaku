@@ -9,6 +9,7 @@ Aplikasi kasir Android offline-first untuk satu warkop (18 meja, pembayaran tuna
 - **Pembayaran Tunai dan Struk:** Input nominal uang diterima dengan tombol nominal cepat (`Uang Pas`, `10rb`, `20rb`, `50rb`, `100rb`), perhitungan kembalian otomatis, nama warkop yang dapat diatur, serta opsi bagikan struk sebagai gambar PNG atau teks melalui share sheet Android.
 - **Katalog Produk:** Tambah, ubah, dan hapus produk (harga disimpan sebagai integer rupiah), pencarian produk, filter kategori (`Kopi`, `Minuman Lain`, `Makanan`, `Rokok`, `Lainnya`), status tersedia/habis, serta seed 12 produk contoh saat inisialisasi awal.
 - **Laporan Harian:** Filter tanggal berdasarkan zona waktu perangkat (`Hari ini`, `Kemarin`, atau pilih tanggal), total penjualan hanya dari pesanan berstatus `paid`, daftar produk terlaris berdasarkan jumlah terjual, daftar terpisah pesanan `active` yang belum dibayar, dan pratinjau ulang struk transaksi lunas.
+- **Mode Malam (Tema Gelap):** Mengikuti tema sistem perangkat atau diubah manual sekali tap lewat tombol di header layar utama (tersimpan persisten) menggunakan palet gelap sesuai `docs/DESIGN.md` dengan kartu struk tetap putih.
 
 ## Struktur Folder
 
@@ -37,7 +38,8 @@ Notaku/
 │   │   └── reports/
 │   │       └── index.tsx     # Layar laporan penjualan harian
 │   ├── components/           # ConfirmDialog, DatePickerModal & TablePickerModal
-│   ├── constants/theme.ts    # Token warna, tipografi, jarak, radius, dan ukuran
+│   ├── constants/            # Palet terang/gelap, tipografi, jarak, radius, dan ukuran
+│   ├── context/ThemeContext.tsx # State & persistensi Mode Terang / Mode Malam
 │   ├── db/                   # Koneksi SQLite, skema migrasi, dan seed produk
 │   ├── repositories/         # Lapisan CRUD & query SQLite terpisah dari UI
 │   ├── types/database.ts     # Tipe domain TypeScript
@@ -69,7 +71,7 @@ npx expo start --tunnel
 ## Pemeriksaan dan Unit Test
 
 ```bash
-npm test          # Menjalankan 10 unit test SQLite (schema, transaksi, pindah meja, laporan, format)
+npm test          # Menjalankan 11 unit test (schema, transaksi, pindah meja, laporan, format, tema gelap)
 npm run typecheck # Pemeriksaan tipe TypeScript (tsc --noEmit)
 npm run doctor    # Validasi konfigurasi Expo SDK 58 (expo-doctor)
 ```

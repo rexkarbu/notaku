@@ -13,7 +13,14 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Colors, Radius, Sizes, Spacing, Typography } from '@/constants/theme';
+import {
+  Radius,
+  Sizes,
+  Spacing,
+  type ThemeColors,
+  Typography,
+} from '@/constants/theme';
+import { useTheme } from '@/context/ThemeContext';
 import { MAX_TABLE_NUMBER, MIN_TABLE_NUMBER } from '@/db';
 import { listActiveOrders } from '@/repositories';
 import type { ActiveOrderSummary } from '@/types/database';
@@ -38,6 +45,8 @@ export default function TableFloorPlanScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
+  const { colors, isDark, toggleMode } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
 
   const [activeOrders, setActiveOrders] = useState<ActiveOrderSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -197,6 +206,24 @@ export default function TableFloorPlanScreen() {
         <View style={styles.headerActions}>
           <Pressable
             style={({ pressed }) => [
+              styles.themeButton,
+              pressed && styles.menuButtonPressed,
+            ]}
+            onPress={toggleMode}
+            accessibilityRole="button"
+            accessibilityLabel={
+              isDark ? 'Ganti ke mode terang' : 'Aktifkan mode malam'
+            }
+          >
+            <Ionicons
+              name={isDark ? 'sunny-outline' : 'moon-outline'}
+              size={Sizes.iconButton}
+              color={isDark ? colors.kopi : colors.tintaInk}
+            />
+          </Pressable>
+
+          <Pressable
+            style={({ pressed }) => [
               styles.menuButton,
               pressed && styles.menuButtonPressed,
             ]}
@@ -207,7 +234,7 @@ export default function TableFloorPlanScreen() {
             <Ionicons
               name="bar-chart-outline"
               size={Sizes.iconInline}
-              color={Colors.tinta}
+              color={colors.tintaInk}
             />
             <Text style={styles.menuButtonText}>Laporan</Text>
           </Pressable>
@@ -224,7 +251,7 @@ export default function TableFloorPlanScreen() {
             <Ionicons
               name="restaurant-outline"
               size={Sizes.iconInline}
-              color={Colors.tinta}
+              color={colors.tintaInk}
             />
             <Text style={styles.menuButtonText}>Menu</Text>
           </Pressable>
@@ -240,7 +267,7 @@ export default function TableFloorPlanScreen() {
 
       {loading ? (
         <View style={styles.centerState}>
-          <ActivityIndicator size="large" color={Colors.tinta} />
+          <ActivityIndicator size="large" color={colors.tintaInk} />
           <Text style={styles.stateText}>Memuat denah meja...</Text>
         </View>
       ) : error ? (
@@ -248,7 +275,7 @@ export default function TableFloorPlanScreen() {
           <Ionicons
             name="alert-circle-outline"
             size={Sizes.iconLarge}
-            color={Colors.batal}
+            color={colors.batalInk}
           />
           <Text style={styles.stateText}>{error}</Text>
           <Pressable
@@ -273,7 +300,7 @@ export default function TableFloorPlanScreen() {
               <Ionicons
                 name="alert-circle-outline"
                 size={Sizes.iconInline}
-                color={Colors.batal}
+                color={colors.batalInk}
               />
               <Text style={styles.errorBannerText}>{actionError}</Text>
             </View>
@@ -305,7 +332,15 @@ export default function TableFloorPlanScreen() {
                           : `Meja ${tableNumber}, kosong, tap untuk pesanan baru`
                       }
                     >
-                      <Text style={styles.tableNumber}>{tableNumber}</Text>
+                      <Text
+                        style={
+                          isActive
+                            ? styles.tableNumberActive
+                            : styles.tableNumberEmpty
+                        }
+                      >
+                        {tableNumber}
+                      </Text>
                       {isActive ? (
                         <View style={styles.tileDetails}>
                           <Text style={styles.tileTotal}>
@@ -349,9 +384,17 @@ export default function TableFloorPlanScreen() {
                 <Ionicons
                   name="bag-handle-outline"
                   size={Sizes.iconInline}
-                  color={Colors.arang}
+                  color={takeawayOrders.length > 0 ? colors.onKopi : colors.arang}
                 />
-                <Text style={styles.takeawayTitle}>Tanpa Meja / Bawa Pulang</Text>
+                <Text
+                  style={
+                    takeawayOrders.length > 0
+                      ? styles.takeawayTitleActive
+                      : styles.takeawayTitleEmpty
+                  }
+                >
+                  Tanpa Meja / Bawa Pulang
+                </Text>
               </View>
               <Text
                 style={
@@ -369,7 +412,7 @@ export default function TableFloorPlanScreen() {
             <Ionicons
               name="chevron-forward"
               size={Sizes.iconButton}
-              color={Colors.arang}
+              color={takeawayOrders.length > 0 ? colors.onKopi : colors.arang}
             />
           </Pressable>
         </ScrollView>
@@ -390,7 +433,7 @@ export default function TableFloorPlanScreen() {
           accessibilityRole="button"
           accessibilityLabel="Buat pesanan baru tanpa harus pilih meja dulu"
         >
-          <Ionicons name="add" size={Sizes.iconButton} color={Colors.putih} />
+          <Ionicons name="add" size={Sizes.iconButton} color={colors.onSolid} />
           <Text style={styles.primaryButtonText}>Pesanan Baru</Text>
         </Pressable>
       </View>
@@ -413,248 +456,269 @@ export default function TableFloorPlanScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: Colors.kertas,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: Colors.putih,
-    borderBottomWidth: Sizes.borderWidth,
-    borderBottomColor: Colors.garis,
-    paddingHorizontal: Spacing.lg,
-    paddingBottom: Spacing.md,
-    gap: Spacing.md,
-  },
-  brandTitle: {
-    ...Typography.screenTitle,
-    color: Colors.tinta,
-    flexShrink: 1,
-  },
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-  },
-  menuButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: Sizes.touchMin,
-    paddingHorizontal: Spacing.md,
-    borderRadius: Radius.button,
-    borderWidth: Sizes.secondaryBorderWidth,
-    borderColor: Colors.tinta,
-    backgroundColor: Colors.putih,
-    gap: Spacing.xs,
-  },
-  menuButtonPressed: {
-    backgroundColor: Colors.kertas,
-  },
-  menuButtonText: {
-    ...Typography.labelBold,
-    color: Colors.tinta,
-  },
-  summaryBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    backgroundColor: Colors.putih,
-    borderBottomWidth: Sizes.borderWidth,
-    borderBottomColor: Colors.garis,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.sm,
-    gap: Spacing.sm,
-  },
-  summaryLabel: {
-    ...Typography.labelBold,
-    color: Colors.abu,
-  },
-  summaryTotal: {
-    ...Typography.sectionTitle,
-    color: Colors.arang,
-    fontVariant: ['tabular-nums'],
-  },
-  centerState: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: Spacing.lg,
-    gap: Spacing.md,
-  },
-  stateText: {
-    ...Typography.body,
-    color: Colors.abu,
-    textAlign: 'center',
-  },
-  retryButton: {
-    minHeight: Sizes.primaryButtonHeight,
-    paddingHorizontal: Spacing.xl,
-    borderRadius: Radius.button,
-    backgroundColor: Colors.tinta,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  retryButtonPressed: {
-    backgroundColor: Colors.tintaPressed,
-  },
-  retryButtonText: {
-    ...Typography.bodyBold,
-    color: Colors.putih,
-  },
-  content: {
-    padding: Spacing.lg,
-    gap: Spacing.lg,
-  },
-  errorBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.putih,
-    borderWidth: Sizes.borderWidth,
-    borderColor: Colors.batal,
-    borderRadius: Radius.card,
-    padding: Spacing.md,
-    gap: Spacing.sm,
-  },
-  errorBannerText: {
-    ...Typography.label,
-    color: Colors.batal,
-    flex: 1,
-  },
-  grid: {
-    gap: Spacing.sm,
-  },
-  gridRow: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-  },
-  tableTile: {
-    flex: 1,
-    minHeight: Sizes.tableTileMinHeight,
-    borderRadius: Radius.card,
-    padding: Spacing.sm,
-    justifyContent: 'space-between',
-  },
-  tableTileEmpty: {
-    backgroundColor: Colors.putih,
-    borderWidth: Sizes.borderWidth,
-    borderColor: Colors.garis,
-  },
-  tableTileEmptyPressed: {
-    backgroundColor: Colors.kertas,
-  },
-  tableTileActive: {
-    backgroundColor: Colors.kopi,
-    borderWidth: Sizes.secondaryBorderWidth,
-    borderColor: Colors.kopiBorder,
-  },
-  tableTileActivePressed: {
-    backgroundColor: Colors.kopiPressed,
-  },
-  tableNumber: {
-    ...Typography.sectionTitle,
-    color: Colors.arang,
-    fontVariant: ['tabular-nums'],
-  },
-  tileEmptyLabel: {
-    ...Typography.caption,
-    color: Colors.abu,
-  },
-  tileDetails: {
-    gap: Spacing.xs,
-  },
-  tileTotal: {
-    ...Typography.labelBold,
-    color: Colors.arang,
-    fontVariant: ['tabular-nums'],
-  },
-  tileMeta: {
-    ...Typography.caption,
-    color: Colors.arang,
-  },
-  takeawayCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    minHeight: Sizes.cardRowMinHeight,
-    borderRadius: Radius.card,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.md,
-    gap: Spacing.md,
-  },
-  takeawayCardEmpty: {
-    backgroundColor: Colors.putih,
-    borderWidth: Sizes.borderWidth,
-    borderColor: Colors.garis,
-  },
-  takeawayCardActive: {
-    backgroundColor: Colors.kopi,
-    borderWidth: Sizes.secondaryBorderWidth,
-    borderColor: Colors.kopiBorder,
-  },
-  takeawayInfo: {
-    flex: 1,
-    gap: Spacing.xs,
-  },
-  takeawayTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-  },
-  takeawayTitle: {
-    ...Typography.sectionTitle,
-    color: Colors.arang,
-  },
-  takeawaySubEmpty: {
-    ...Typography.label,
-    color: Colors.abu,
-  },
-  takeawaySubActive: {
-    ...Typography.labelBold,
-    color: Colors.arang,
-    fontVariant: ['tabular-nums'],
-  },
-  bottomBar: {
-    backgroundColor: Colors.putih,
-    borderTopWidth: Sizes.borderWidth,
-    borderTopColor: Colors.garis,
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.md,
-  },
-  primaryButton: {
-    flexDirection: 'row',
-    minHeight: Sizes.primaryButtonHeight,
-    borderRadius: Radius.button,
-    backgroundColor: Colors.tinta,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: Spacing.lg,
-    gap: Spacing.sm,
-  },
-  primaryButtonPressed: {
-    backgroundColor: Colors.tintaPressed,
-  },
-  primaryButtonText: {
-    ...Typography.bodyBold,
-    color: Colors.putih,
-  },
-  toast: {
-    position: 'absolute',
-    left: Spacing.lg,
-    right: Spacing.lg,
-    alignItems: 'center',
-  },
-  toastBubble: {
-    backgroundColor: Colors.arang,
-    borderRadius: Radius.button,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.md,
-  },
-  toastText: {
-    ...Typography.labelBold,
-    color: Colors.putih,
-  },
-});
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
+    screen: {
+      flex: 1,
+      backgroundColor: colors.kertas,
+    },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      flexWrap: 'wrap',
+      backgroundColor: colors.putih,
+      borderBottomWidth: Sizes.borderWidth,
+      borderBottomColor: colors.garis,
+      paddingHorizontal: Spacing.lg,
+      paddingBottom: Spacing.md,
+      gap: Spacing.sm,
+    },
+    brandTitle: {
+      ...Typography.screenTitle,
+      color: colors.tintaInk,
+      flexShrink: 1,
+    },
+    headerActions: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: Spacing.sm,
+    },
+    themeButton: {
+      width: Sizes.touchMin,
+      height: Sizes.touchMin,
+      borderRadius: Radius.button,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.controlBorder,
+      backgroundColor: colors.putih,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    menuButton: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      minHeight: Sizes.touchMin,
+      paddingHorizontal: Spacing.md,
+      borderRadius: Radius.button,
+      borderWidth: Sizes.secondaryBorderWidth,
+      borderColor: colors.tintaInk,
+      backgroundColor: colors.putih,
+      gap: Spacing.xs,
+    },
+    menuButtonPressed: {
+      backgroundColor: colors.surfacePressed,
+    },
+    menuButtonText: {
+      ...Typography.labelBold,
+      color: colors.tintaInk,
+    },
+    summaryBar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      flexWrap: 'wrap',
+      backgroundColor: colors.putih,
+      borderBottomWidth: Sizes.borderWidth,
+      borderBottomColor: colors.garis,
+      paddingHorizontal: Spacing.lg,
+      paddingVertical: Spacing.sm,
+      gap: Spacing.sm,
+    },
+    summaryLabel: {
+      ...Typography.labelBold,
+      color: colors.abu,
+    },
+    summaryTotal: {
+      ...Typography.sectionTitle,
+      color: colors.arang,
+      fontVariant: ['tabular-nums'],
+    },
+    centerState: {
+      flex: 1,
+      justifyContent: 'center',
+      alignItems: 'center',
+      padding: Spacing.lg,
+      gap: Spacing.md,
+    },
+    stateText: {
+      ...Typography.body,
+      color: colors.abu,
+      textAlign: 'center',
+    },
+    retryButton: {
+      minHeight: Sizes.primaryButtonHeight,
+      paddingHorizontal: Spacing.xl,
+      borderRadius: Radius.button,
+      backgroundColor: colors.tinta,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    retryButtonPressed: {
+      backgroundColor: colors.tintaPressed,
+    },
+    retryButtonText: {
+      ...Typography.bodyBold,
+      color: colors.onSolid,
+    },
+    content: {
+      padding: Spacing.lg,
+      gap: Spacing.lg,
+    },
+    errorBanner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.batalInk,
+      borderRadius: Radius.card,
+      padding: Spacing.md,
+      gap: Spacing.sm,
+    },
+    errorBannerText: {
+      ...Typography.label,
+      color: colors.batalInk,
+      flex: 1,
+    },
+    grid: {
+      gap: Spacing.sm,
+    },
+    gridRow: {
+      flexDirection: 'row',
+      gap: Spacing.sm,
+    },
+    tableTile: {
+      flex: 1,
+      minHeight: Sizes.tableTileMinHeight,
+      borderRadius: Radius.card,
+      padding: Spacing.sm,
+      justifyContent: 'space-between',
+    },
+    tableTileEmpty: {
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.controlBorder,
+    },
+    tableTileEmptyPressed: {
+      backgroundColor: colors.surfacePressed,
+    },
+    tableTileActive: {
+      backgroundColor: colors.kopi,
+      borderWidth: Sizes.secondaryBorderWidth,
+      borderColor: colors.kopiBorder,
+    },
+    tableTileActivePressed: {
+      backgroundColor: colors.kopiPressed,
+    },
+    tableNumberEmpty: {
+      ...Typography.sectionTitle,
+      color: colors.arang,
+      fontVariant: ['tabular-nums'],
+    },
+    tableNumberActive: {
+      ...Typography.sectionTitle,
+      color: colors.onKopi,
+      fontVariant: ['tabular-nums'],
+    },
+    tileEmptyLabel: {
+      ...Typography.caption,
+      color: colors.abu,
+    },
+    tileDetails: {
+      gap: Spacing.xs,
+    },
+    tileTotal: {
+      ...Typography.labelBold,
+      color: colors.onKopi,
+      fontVariant: ['tabular-nums'],
+    },
+    tileMeta: {
+      ...Typography.caption,
+      color: colors.onKopi,
+    },
+    takeawayCard: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      minHeight: Sizes.cardRowMinHeight,
+      borderRadius: Radius.card,
+      paddingHorizontal: Spacing.lg,
+      paddingVertical: Spacing.md,
+      gap: Spacing.md,
+    },
+    takeawayCardEmpty: {
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.controlBorder,
+    },
+    takeawayCardActive: {
+      backgroundColor: colors.kopi,
+      borderWidth: Sizes.secondaryBorderWidth,
+      borderColor: colors.kopiBorder,
+    },
+    takeawayInfo: {
+      flex: 1,
+      gap: Spacing.xs,
+    },
+    takeawayTitleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: Spacing.sm,
+    },
+    takeawayTitleEmpty: {
+      ...Typography.sectionTitle,
+      color: colors.arang,
+    },
+    takeawayTitleActive: {
+      ...Typography.sectionTitle,
+      color: colors.onKopi,
+    },
+    takeawaySubEmpty: {
+      ...Typography.label,
+      color: colors.abu,
+    },
+    takeawaySubActive: {
+      ...Typography.labelBold,
+      color: colors.onKopi,
+      fontVariant: ['tabular-nums'],
+    },
+    bottomBar: {
+      backgroundColor: colors.putih,
+      borderTopWidth: Sizes.borderWidth,
+      borderTopColor: colors.garis,
+      paddingHorizontal: Spacing.lg,
+      paddingTop: Spacing.md,
+    },
+    primaryButton: {
+      flexDirection: 'row',
+      minHeight: Sizes.primaryButtonHeight,
+      borderRadius: Radius.button,
+      backgroundColor: colors.tinta,
+      justifyContent: 'center',
+      alignItems: 'center',
+      paddingHorizontal: Spacing.lg,
+      gap: Spacing.sm,
+    },
+    primaryButtonPressed: {
+      backgroundColor: colors.tintaPressed,
+    },
+    primaryButtonText: {
+      ...Typography.bodyBold,
+      color: colors.onSolid,
+    },
+    toast: {
+      position: 'absolute',
+      left: Spacing.lg,
+      right: Spacing.lg,
+      alignItems: 'center',
+    },
+    toastBubble: {
+      backgroundColor: colors.toastBg,
+      borderRadius: Radius.button,
+      paddingHorizontal: Spacing.lg,
+      paddingVertical: Spacing.md,
+    },
+    toastText: {
+      ...Typography.labelBold,
+      color: colors.toastText,
+    },
+  });

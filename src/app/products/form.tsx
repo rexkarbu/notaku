@@ -18,13 +18,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import {
-  Colors,
   PRODUCT_CATEGORIES,
   Radius,
   Sizes,
   Spacing,
+  type ThemeColors,
   Typography,
 } from '@/constants/theme';
+import { useTheme } from '@/context/ThemeContext';
 import {
   createProduct,
   deleteProduct,
@@ -38,6 +39,8 @@ export default function ProductFormScreen() {
   const db = useSQLiteContext();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const { id } = useLocalSearchParams<{ id?: string }>();
 
   const productId = useMemo(() => {
@@ -202,7 +205,7 @@ export default function ProductFormScreen() {
         accessibilityRole="button"
         accessibilityLabel="Kembali ke katalog produk"
       >
-        <Ionicons name="arrow-back" size={Sizes.iconButton} color={Colors.tinta} />
+        <Ionicons name="arrow-back" size={Sizes.iconButton} color={colors.tintaInk} />
       </Pressable>
       <Text style={styles.headerTitle}>
         {isEditMode ? 'Ubah produk' : 'Tambah produk'}
@@ -215,7 +218,7 @@ export default function ProductFormScreen() {
       <View style={styles.screen}>
         {renderHeader()}
         <View style={styles.centerState}>
-          <ActivityIndicator size="large" color={Colors.tinta} />
+          <ActivityIndicator size="large" color={colors.tintaInk} />
           <Text style={styles.stateText}>Memuat data produk...</Text>
         </View>
       </View>
@@ -230,7 +233,7 @@ export default function ProductFormScreen() {
           <Ionicons
             name="alert-circle-outline"
             size={Sizes.iconLarge}
-            color={Colors.batal}
+            color={colors.batalInk}
           />
           <Text style={styles.stateText}>Produk tidak ditemukan.</Text>
           <Pressable
@@ -281,7 +284,7 @@ export default function ProductFormScreen() {
                   }
                 }}
                 placeholder="Contoh: Kopi Tubruk"
-                placeholderTextColor={Colors.abu}
+                placeholderTextColor={colors.abu}
                 maxLength={80}
                 editable={!busy}
                 accessibilityLabel="Nama produk"
@@ -298,7 +301,7 @@ export default function ProductFormScreen() {
                   value={priceText}
                   onChangeText={handlePriceChange}
                   placeholder="0"
-                  placeholderTextColor={Colors.abu}
+                  placeholderTextColor={colors.abu}
                   keyboardType="number-pad"
                   maxLength={12}
                   editable={!busy}
@@ -367,8 +370,8 @@ export default function ProductFormScreen() {
                 value={isAvailable}
                 onValueChange={setIsAvailable}
                 disabled={busy}
-                trackColor={{ false: Colors.garis, true: Colors.lunas }}
-                thumbColor={Colors.putih}
+                trackColor={{ false: colors.controlBorder, true: colors.lunas }}
+                thumbColor={colors.onSolid}
               />
             </Pressable>
 
@@ -377,7 +380,7 @@ export default function ProductFormScreen() {
                 <Ionicons
                   name="alert-circle-outline"
                   size={Sizes.iconInline}
-                  color={Colors.batal}
+                  color={colors.batalInk}
                 />
                 <Text style={styles.submitErrorText}>{submitError}</Text>
               </View>
@@ -435,224 +438,225 @@ export default function ProductFormScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: Colors.kertas,
-  },
-  flex: {
-    flex: 1,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.putih,
-    borderBottomWidth: Sizes.borderWidth,
-    borderBottomColor: Colors.garis,
-    paddingHorizontal: Spacing.sm,
-    paddingBottom: Spacing.sm,
-    gap: Spacing.xs,
-  },
-  backButton: {
-    width: Sizes.touchMin,
-    height: Sizes.touchMin,
-    borderRadius: Radius.button,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  backButtonPressed: {
-    backgroundColor: Colors.kertas,
-  },
-  headerTitle: {
-    ...Typography.screenTitle,
-    color: Colors.tinta,
-    flex: 1,
-  },
-  centerState: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: Spacing.lg,
-    gap: Spacing.md,
-  },
-  stateText: {
-    ...Typography.body,
-    color: Colors.abu,
-    textAlign: 'center',
-  },
-  formContent: {
-    flexGrow: 1,
-    justifyContent: 'space-between',
-    padding: Spacing.lg,
-    gap: Spacing.xl,
-  },
-  fieldsSection: {
-    gap: Spacing.lg,
-  },
-  fieldGroup: {
-    gap: Spacing.sm,
-  },
-  fieldLabel: {
-    ...Typography.labelBold,
-    color: Colors.arang,
-  },
-  input: {
-    backgroundColor: Colors.putih,
-    borderWidth: Sizes.borderWidth,
-    borderColor: Colors.garis,
-    borderRadius: Radius.input,
-    minHeight: Sizes.touchMin,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.md,
-    ...Typography.body,
-    color: Colors.arang,
-  },
-  priceInputWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.putih,
-    borderWidth: Sizes.borderWidth,
-    borderColor: Colors.garis,
-    borderRadius: Radius.input,
-    minHeight: Sizes.touchMin,
-    paddingHorizontal: Spacing.md,
-    gap: Spacing.sm,
-  },
-  currencyPrefix: {
-    ...Typography.bodyBold,
-    color: Colors.abu,
-  },
-  priceInput: {
-    flex: 1,
-    ...Typography.bodyBold,
-    color: Colors.arang,
-    fontVariant: ['tabular-nums'],
-    paddingVertical: Spacing.md,
-  },
-  inputError: {
-    borderColor: Colors.batal,
-  },
-  errorText: {
-    ...Typography.label,
-    color: Colors.batal,
-  },
-  chipGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: Spacing.sm,
-  },
-  chip: {
-    minHeight: Sizes.chipMinHeight,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.sm,
-    borderRadius: Radius.chip,
-    backgroundColor: Colors.putih,
-    borderWidth: Sizes.borderWidth,
-    borderColor: Colors.garis,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  chipSelected: {
-    backgroundColor: Colors.tinta,
-    borderColor: Colors.tinta,
-  },
-  chipText: {
-    ...Typography.labelBold,
-    color: Colors.arang,
-  },
-  chipTextSelected: {
-    color: Colors.putih,
-  },
-  switchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: Colors.putih,
-    borderWidth: Sizes.borderWidth,
-    borderColor: Colors.garis,
-    borderRadius: Radius.card,
-    minHeight: Sizes.cardRowMinHeight,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.md,
-    gap: Spacing.md,
-  },
-  switchRowPressed: {
-    backgroundColor: Colors.kertas,
-  },
-  switchLabelGroup: {
-    flex: 1,
-    gap: Spacing.xs,
-  },
-  switchTitle: {
-    ...Typography.bodyBold,
-    color: Colors.arang,
-  },
-  switchStatus: {
-    ...Typography.label,
-  },
-  statusAvailable: {
-    color: Colors.lunas,
-  },
-  statusUnavailable: {
-    color: Colors.batal,
-  },
-  submitErrorBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.putih,
-    borderWidth: Sizes.borderWidth,
-    borderColor: Colors.batal,
-    borderRadius: Radius.card,
-    padding: Spacing.md,
-    gap: Spacing.sm,
-  },
-  submitErrorText: {
-    ...Typography.label,
-    color: Colors.batal,
-    flex: 1,
-  },
-  actionsSection: {
-    marginTop: Spacing.sm,
-    gap: Spacing.xl,
-  },
-  primaryButton: {
-    minHeight: Sizes.primaryButtonHeight,
-    borderRadius: Radius.button,
-    backgroundColor: Colors.tinta,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: Spacing.xl,
-    paddingVertical: Spacing.md,
-  },
-  compactButton: {
-    alignSelf: 'center',
-  },
-  primaryButtonPressed: {
-    backgroundColor: Colors.tintaPressed,
-  },
-  primaryButtonText: {
-    ...Typography.bodyBold,
-    color: Colors.putih,
-  },
-  deleteButton: {
-    minHeight: Sizes.touchMin,
-    borderRadius: Radius.button,
-    backgroundColor: Colors.putih,
-    borderWidth: Sizes.secondaryBorderWidth,
-    borderColor: Colors.batal,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: Spacing.xl,
-    paddingVertical: Spacing.md,
-  },
-  deleteButtonPressed: {
-    backgroundColor: Colors.kertas,
-  },
-  deleteButtonText: {
-    ...Typography.bodyBold,
-    color: Colors.batal,
-  },
-  disabledButton: {
-    opacity: 0.6,
-  },
-});
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
+    screen: {
+      flex: 1,
+      backgroundColor: colors.kertas,
+    },
+    flex: {
+      flex: 1,
+    },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: colors.putih,
+      borderBottomWidth: Sizes.borderWidth,
+      borderBottomColor: colors.garis,
+      paddingHorizontal: Spacing.sm,
+      paddingBottom: Spacing.sm,
+      gap: Spacing.xs,
+    },
+    backButton: {
+      width: Sizes.touchMin,
+      height: Sizes.touchMin,
+      borderRadius: Radius.button,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    backButtonPressed: {
+      backgroundColor: colors.surfacePressed,
+    },
+    headerTitle: {
+      ...Typography.screenTitle,
+      color: colors.tintaInk,
+      flex: 1,
+    },
+    centerState: {
+      flex: 1,
+      justifyContent: 'center',
+      alignItems: 'center',
+      padding: Spacing.lg,
+      gap: Spacing.md,
+    },
+    stateText: {
+      ...Typography.body,
+      color: colors.abu,
+      textAlign: 'center',
+    },
+    formContent: {
+      flexGrow: 1,
+      justifyContent: 'space-between',
+      padding: Spacing.lg,
+      gap: Spacing.xl,
+    },
+    fieldsSection: {
+      gap: Spacing.lg,
+    },
+    fieldGroup: {
+      gap: Spacing.sm,
+    },
+    fieldLabel: {
+      ...Typography.labelBold,
+      color: colors.arang,
+    },
+    input: {
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.controlBorder,
+      borderRadius: Radius.input,
+      minHeight: Sizes.touchMin,
+      paddingHorizontal: Spacing.md,
+      paddingVertical: Spacing.md,
+      ...Typography.body,
+      color: colors.arang,
+    },
+    priceInputWrap: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.controlBorder,
+      borderRadius: Radius.input,
+      minHeight: Sizes.touchMin,
+      paddingHorizontal: Spacing.md,
+      gap: Spacing.sm,
+    },
+    currencyPrefix: {
+      ...Typography.bodyBold,
+      color: colors.abu,
+    },
+    priceInput: {
+      flex: 1,
+      ...Typography.bodyBold,
+      color: colors.arang,
+      fontVariant: ['tabular-nums'],
+      paddingVertical: Spacing.md,
+    },
+    inputError: {
+      borderColor: colors.batalInk,
+    },
+    errorText: {
+      ...Typography.label,
+      color: colors.batalInk,
+    },
+    chipGrid: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: Spacing.sm,
+    },
+    chip: {
+      minHeight: Sizes.chipMinHeight,
+      paddingHorizontal: Spacing.lg,
+      paddingVertical: Spacing.sm,
+      borderRadius: Radius.chip,
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.controlBorder,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    chipSelected: {
+      backgroundColor: colors.tinta,
+      borderColor: colors.tinta,
+    },
+    chipText: {
+      ...Typography.labelBold,
+      color: colors.arang,
+    },
+    chipTextSelected: {
+      color: colors.onSolid,
+    },
+    switchRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.controlBorder,
+      borderRadius: Radius.card,
+      minHeight: Sizes.cardRowMinHeight,
+      paddingHorizontal: Spacing.lg,
+      paddingVertical: Spacing.md,
+      gap: Spacing.md,
+    },
+    switchRowPressed: {
+      backgroundColor: colors.surfacePressed,
+    },
+    switchLabelGroup: {
+      flex: 1,
+      gap: Spacing.xs,
+    },
+    switchTitle: {
+      ...Typography.bodyBold,
+      color: colors.arang,
+    },
+    switchStatus: {
+      ...Typography.label,
+    },
+    statusAvailable: {
+      color: colors.lunasInk,
+    },
+    statusUnavailable: {
+      color: colors.batalInk,
+    },
+    submitErrorBox: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.batalInk,
+      borderRadius: Radius.card,
+      padding: Spacing.md,
+      gap: Spacing.sm,
+    },
+    submitErrorText: {
+      ...Typography.label,
+      color: colors.batalInk,
+      flex: 1,
+    },
+    actionsSection: {
+      marginTop: Spacing.sm,
+      gap: Spacing.xl,
+    },
+    primaryButton: {
+      minHeight: Sizes.primaryButtonHeight,
+      borderRadius: Radius.button,
+      backgroundColor: colors.tinta,
+      justifyContent: 'center',
+      alignItems: 'center',
+      paddingHorizontal: Spacing.xl,
+      paddingVertical: Spacing.md,
+    },
+    compactButton: {
+      alignSelf: 'center',
+    },
+    primaryButtonPressed: {
+      backgroundColor: colors.tintaPressed,
+    },
+    primaryButtonText: {
+      ...Typography.bodyBold,
+      color: colors.onSolid,
+    },
+    deleteButton: {
+      minHeight: Sizes.touchMin,
+      borderRadius: Radius.button,
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.secondaryBorderWidth,
+      borderColor: colors.batalInk,
+      justifyContent: 'center',
+      alignItems: 'center',
+      paddingHorizontal: Spacing.xl,
+      paddingVertical: Spacing.md,
+    },
+    deleteButtonPressed: {
+      backgroundColor: colors.surfacePressed,
+    },
+    deleteButtonText: {
+      ...Typography.bodyBold,
+      color: colors.batalInk,
+    },
+    disabledButton: {
+      opacity: 0.6,
+    },
+  });

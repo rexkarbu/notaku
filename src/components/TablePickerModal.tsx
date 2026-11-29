@@ -11,7 +11,15 @@ import {
   View,
 } from 'react-native';
 
-import { Colors, Radius, Shadow, Sizes, Spacing, Typography } from '@/constants/theme';
+import {
+  Radius,
+  Sizes,
+  Spacing,
+  type ThemeColors,
+  type ThemeShadow,
+  Typography,
+} from '@/constants/theme';
+import { useTheme } from '@/context/ThemeContext';
 import { MAX_TABLE_NUMBER, MIN_TABLE_NUMBER } from '@/db';
 import { listActiveOrders } from '@/repositories';
 import type { ActiveOrderSummary } from '@/types/database';
@@ -46,6 +54,8 @@ export function TablePickerModal({
   onClose,
 }: TablePickerModalProps) {
   const db = useSQLiteContext();
+  const { colors, shadow } = useTheme();
+  const styles = useMemo(() => createStyles(colors, shadow), [colors, shadow]);
   const [activeOrders, setActiveOrders] = useState<ActiveOrderSummary[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -111,7 +121,7 @@ export function TablePickerModal({
               <Ionicons
                 name="close"
                 size={Sizes.iconButton}
-                color={Colors.arang}
+                color={colors.arang}
               />
             </Pressable>
           </View>
@@ -133,7 +143,7 @@ export function TablePickerModal({
             <Ionicons
               name="bag-handle-outline"
               size={Sizes.iconInline}
-              color={isUnassigned ? Colors.putih : Colors.tinta}
+              color={isUnassigned ? colors.onSolid : colors.tintaInk}
             />
             <Text
               style={[
@@ -147,7 +157,7 @@ export function TablePickerModal({
 
           {loading ? (
             <View style={styles.loadingBox}>
-              <ActivityIndicator size="small" color={Colors.tinta} />
+              <ActivityIndicator size="small" color={colors.tintaInk} />
               <Text style={styles.loadingText}>Memeriksa meja kosong...</Text>
             </View>
           ) : (
@@ -190,6 +200,7 @@ export function TablePickerModal({
                         <Text
                           style={[
                             styles.tileNumber,
+                            disabled && styles.tileTextOccupied,
                             isCurrent && styles.tileTextSelected,
                           ]}
                         >
@@ -198,6 +209,7 @@ export function TablePickerModal({
                         <Text
                           style={[
                             styles.tileStatus,
+                            disabled && styles.tileTextOccupied,
                             isCurrent && styles.tileTextSelected,
                           ]}
                         >
@@ -220,118 +232,122 @@ export function TablePickerModal({
   );
 }
 
-const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: Colors.scrim,
-    justifyContent: 'flex-end',
-  },
-  sheet: {
-    backgroundColor: Colors.putih,
-    borderTopLeftRadius: Radius.card,
-    borderTopRightRadius: Radius.card,
-    borderTopWidth: Sizes.borderWidth,
-    borderColor: Colors.garis,
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.md,
-    paddingBottom: Spacing.xl,
-    maxHeight: '85%',
-    gap: Spacing.md,
-    ...Shadow.floating,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.sm,
-  },
-  title: {
-    ...Typography.sectionTitle,
-    color: Colors.arang,
-    flex: 1,
-  },
-  closeButton: {
-    width: Sizes.touchMin,
-    height: Sizes.touchMin,
-    borderRadius: Radius.button,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  pressedSurface: {
-    backgroundColor: Colors.kertas,
-  },
-  unassignedOption: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: Sizes.touchMin,
-    borderRadius: Radius.button,
-    borderWidth: Sizes.secondaryBorderWidth,
-    borderColor: Colors.tinta,
-    backgroundColor: Colors.putih,
-    paddingHorizontal: Spacing.lg,
-    gap: Spacing.sm,
-  },
-  unassignedSelected: {
-    backgroundColor: Colors.tinta,
-  },
-  unassignedText: {
-    ...Typography.bodyBold,
-    color: Colors.tinta,
-    flexShrink: 1,
-  },
-  unassignedTextSelected: {
-    color: Colors.putih,
-  },
-  loadingBox: {
-    paddingVertical: Spacing.xl,
-    alignItems: 'center',
-    gap: Spacing.sm,
-  },
-  loadingText: {
-    ...Typography.label,
-    color: Colors.abu,
-  },
-  gridScroll: {
-    flexGrow: 0,
-  },
-  grid: {
-    gap: Spacing.sm,
-  },
-  gridRow: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-  },
-  tile: {
-    flex: 1,
-    minHeight: Sizes.rowMinHeight,
-    borderRadius: Radius.card,
-    borderWidth: Sizes.borderWidth,
-    borderColor: Colors.garis,
-    backgroundColor: Colors.putih,
-    padding: Spacing.sm,
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: Spacing.xs,
-  },
-  tileCurrent: {
-    backgroundColor: Colors.tinta,
-    borderColor: Colors.tinta,
-  },
-  tileOccupied: {
-    backgroundColor: Colors.kopi,
-    borderColor: Colors.kopiBorder,
-    opacity: 0.7,
-  },
-  tileNumber: {
-    ...Typography.sectionTitle,
-    color: Colors.arang,
-    fontVariant: ['tabular-nums'],
-  },
-  tileStatus: {
-    ...Typography.caption,
-    color: Colors.abu,
-  },
-  tileTextSelected: {
-    color: Colors.putih,
-  },
-});
+const createStyles = (colors: ThemeColors, shadow: ThemeShadow) =>
+  StyleSheet.create({
+    backdrop: {
+      flex: 1,
+      backgroundColor: colors.scrim,
+      justifyContent: 'flex-end',
+    },
+    sheet: {
+      backgroundColor: colors.putih,
+      borderTopLeftRadius: Radius.card,
+      borderTopRightRadius: Radius.card,
+      borderTopWidth: Sizes.borderWidth,
+      borderColor: colors.garis,
+      paddingHorizontal: Spacing.lg,
+      paddingTop: Spacing.md,
+      paddingBottom: Spacing.xl,
+      maxHeight: '85%',
+      gap: Spacing.md,
+      ...shadow.floating,
+    },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: Spacing.sm,
+    },
+    title: {
+      ...Typography.sectionTitle,
+      color: colors.arang,
+      flex: 1,
+    },
+    closeButton: {
+      width: Sizes.touchMin,
+      height: Sizes.touchMin,
+      borderRadius: Radius.button,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    pressedSurface: {
+      backgroundColor: colors.surfacePressed,
+    },
+    unassignedOption: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      minHeight: Sizes.touchMin,
+      borderRadius: Radius.button,
+      borderWidth: Sizes.secondaryBorderWidth,
+      borderColor: colors.tintaInk,
+      backgroundColor: colors.putih,
+      paddingHorizontal: Spacing.lg,
+      gap: Spacing.sm,
+    },
+    unassignedSelected: {
+      backgroundColor: colors.tinta,
+      borderColor: colors.tinta,
+    },
+    unassignedText: {
+      ...Typography.bodyBold,
+      color: colors.tintaInk,
+      flexShrink: 1,
+    },
+    unassignedTextSelected: {
+      color: colors.onSolid,
+    },
+    loadingBox: {
+      paddingVertical: Spacing.xl,
+      alignItems: 'center',
+      gap: Spacing.sm,
+    },
+    loadingText: {
+      ...Typography.label,
+      color: colors.abu,
+    },
+    gridScroll: {
+      flexGrow: 0,
+    },
+    grid: {
+      gap: Spacing.sm,
+    },
+    gridRow: {
+      flexDirection: 'row',
+      gap: Spacing.sm,
+    },
+    tile: {
+      flex: 1,
+      minHeight: Sizes.rowMinHeight,
+      borderRadius: Radius.card,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.controlBorder,
+      backgroundColor: colors.putih,
+      padding: Spacing.sm,
+      justifyContent: 'center',
+      alignItems: 'center',
+      gap: Spacing.xs,
+    },
+    tileCurrent: {
+      backgroundColor: colors.tinta,
+      borderColor: colors.tinta,
+    },
+    tileOccupied: {
+      backgroundColor: colors.kopi,
+      borderColor: colors.kopiBorder,
+    },
+    tileNumber: {
+      ...Typography.sectionTitle,
+      color: colors.arang,
+      fontVariant: ['tabular-nums'],
+    },
+    tileStatus: {
+      ...Typography.caption,
+      color: colors.abu,
+    },
+    tileTextOccupied: {
+      color: colors.onKopi,
+    },
+    tileTextSelected: {
+      color: colors.onSolid,
+    },
+  });

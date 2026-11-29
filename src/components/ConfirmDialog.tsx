@@ -1,6 +1,14 @@
+import { useMemo } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { Colors, Radius, Sizes, Spacing, Typography } from '@/constants/theme';
+import {
+  Radius,
+  Sizes,
+  Spacing,
+  type ThemeColors,
+  Typography,
+} from '@/constants/theme';
+import { useTheme } from '@/context/ThemeContext';
 
 interface ConfirmDialogProps {
   visible: boolean;
@@ -25,6 +33,9 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
+
   return (
     <Modal
       visible={visible}
@@ -80,75 +91,76 @@ export function ConfirmDialog({
   );
 }
 
-const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: Colors.scrim,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: Spacing.lg,
-  },
-  card: {
-    width: '100%',
-    maxWidth: Sizes.modalMaxWidth,
-    backgroundColor: Colors.putih,
-    borderRadius: Radius.card,
-    borderWidth: Sizes.borderWidth,
-    borderColor: Colors.garis,
-    padding: Spacing.xl,
-    gap: Spacing.md,
-  },
-  title: {
-    ...Typography.sectionTitle,
-    color: Colors.arang,
-  },
-  message: {
-    ...Typography.body,
-    color: Colors.abu,
-  },
-  actions: {
-    flexDirection: 'row',
-    gap: Spacing.md,
-    marginTop: Spacing.sm,
-  },
-  button: {
-    flex: 1,
-    minHeight: Sizes.touchMin,
-    borderRadius: Radius.button,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
-  },
-  cancelButton: {
-    backgroundColor: Colors.putih,
-    borderWidth: Sizes.secondaryBorderWidth,
-    borderColor: Colors.garis,
-  },
-  cancelPressed: {
-    backgroundColor: Colors.kertas,
-  },
-  cancelText: {
-    ...Typography.bodyBold,
-    color: Colors.arang,
-  },
-  primaryButton: {
-    backgroundColor: Colors.tinta,
-  },
-  primaryPressed: {
-    backgroundColor: Colors.tintaPressed,
-  },
-  destructiveButton: {
-    backgroundColor: Colors.batal,
-  },
-  destructivePressed: {
-    backgroundColor: Colors.batalPressed,
-  },
-  disabledButton: {
-    opacity: 0.6,
-  },
-  confirmText: {
-    ...Typography.bodyBold,
-    color: Colors.putih,
-  },
-});
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
+    backdrop: {
+      flex: 1,
+      backgroundColor: colors.scrim,
+      justifyContent: 'center',
+      alignItems: 'center',
+      paddingHorizontal: Spacing.lg,
+    },
+    card: {
+      width: '100%',
+      maxWidth: Sizes.modalMaxWidth,
+      backgroundColor: colors.putih,
+      borderRadius: Radius.card,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.garis,
+      padding: Spacing.xl,
+      gap: Spacing.md,
+    },
+    title: {
+      ...Typography.sectionTitle,
+      color: colors.arang,
+    },
+    message: {
+      ...Typography.body,
+      color: colors.abu,
+    },
+    actions: {
+      flexDirection: 'row',
+      gap: Spacing.md,
+      marginTop: Spacing.sm,
+    },
+    button: {
+      flex: 1,
+      minHeight: Sizes.touchMin,
+      borderRadius: Radius.button,
+      justifyContent: 'center',
+      alignItems: 'center',
+      paddingHorizontal: Spacing.md,
+      paddingVertical: Spacing.sm,
+    },
+    cancelButton: {
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.secondaryBorderWidth,
+      borderColor: colors.controlBorder,
+    },
+    cancelPressed: {
+      backgroundColor: colors.surfacePressed,
+    },
+    cancelText: {
+      ...Typography.bodyBold,
+      color: colors.arang,
+    },
+    primaryButton: {
+      backgroundColor: colors.tinta,
+    },
+    primaryPressed: {
+      backgroundColor: colors.tintaPressed,
+    },
+    destructiveButton: {
+      backgroundColor: colors.batal,
+    },
+    destructivePressed: {
+      backgroundColor: colors.batalPressed,
+    },
+    disabledButton: {
+      opacity: 0.6,
+    },
+    confirmText: {
+      ...Typography.bodyBold,
+      color: colors.onSolid,
+    },
+  });

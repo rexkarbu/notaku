@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -15,14 +15,15 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
-  Colors,
   PRODUCT_CATEGORIES,
   Radius,
-  Shadow,
   Sizes,
   Spacing,
+  type ThemeColors,
+  type ThemeShadow,
   Typography,
 } from '@/constants/theme';
+import { useTheme } from '@/context/ThemeContext';
 import { listProducts } from '@/repositories';
 import type { Product } from '@/types/database';
 import { consumeFlashMessage } from '@/utils/feedback';
@@ -32,6 +33,8 @@ export default function ProductListScreen() {
   const db = useSQLiteContext();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { colors, shadow } = useTheme();
+  const styles = useMemo(() => createStyles(colors, shadow), [colors, shadow]);
 
   const [products, setProducts] = useState<Product[]>([]);
   const [hasAnyProduct, setHasAnyProduct] = useState(true);
@@ -148,7 +151,7 @@ export default function ProductListScreen() {
                 <Ionicons
                   name="close-circle-outline"
                   size={Sizes.iconBadge}
-                  color={Colors.batal}
+                  color={colors.batalInk}
                 />
                 <Text style={styles.habisText}>Habis</Text>
               </View>
@@ -165,7 +168,7 @@ export default function ProductListScreen() {
           <Ionicons
             name="chevron-forward"
             size={Sizes.iconInline}
-            color={Colors.abu}
+            color={colors.abu}
           />
         </View>
       </Pressable>
@@ -176,7 +179,7 @@ export default function ProductListScreen() {
     if (loading) {
       return (
         <View style={styles.stateBox}>
-          <ActivityIndicator size="large" color={Colors.tinta} />
+          <ActivityIndicator size="large" color={colors.tintaInk} />
           <Text style={styles.stateTitle}>Memuat katalog produk...</Text>
         </View>
       );
@@ -188,7 +191,7 @@ export default function ProductListScreen() {
           <Ionicons
             name="alert-circle-outline"
             size={Sizes.iconLarge}
-            color={Colors.batal}
+            color={colors.batalInk}
           />
           <Text style={styles.stateTitle}>{error}</Text>
           <Pressable
@@ -265,7 +268,7 @@ export default function ProductListScreen() {
               <Ionicons
                 name="arrow-back"
                 size={Sizes.iconButton}
-                color={Colors.tinta}
+                color={colors.tintaInk}
               />
             </Pressable>
             <Text style={styles.headerTitle}>Katalog produk</Text>
@@ -279,14 +282,14 @@ export default function ProductListScreen() {
           <Ionicons
             name="search"
             size={Sizes.iconInline}
-            color={Colors.abu}
+            color={colors.abu}
           />
           <TextInput
             style={styles.searchInput}
             value={search}
             onChangeText={setSearch}
             placeholder="Cari produk..."
-            placeholderTextColor={Colors.abu}
+            placeholderTextColor={colors.abu}
             returnKeyType="search"
             clearButtonMode="never"
             accessibilityLabel="Cari produk"
@@ -301,7 +304,7 @@ export default function ProductListScreen() {
               <Ionicons
                 name="close"
                 size={Sizes.iconInline}
-                color={Colors.abu}
+                color={colors.abu}
               />
             </Pressable>
           )}
@@ -400,246 +403,247 @@ export default function ProductListScreen() {
         accessibilityRole="button"
         accessibilityLabel="Tambah produk baru"
       >
-        <Ionicons name="add" size={Sizes.iconFab} color={Colors.putih} />
+        <Ionicons name="add" size={Sizes.iconFab} color={colors.onSolid} />
       </Pressable>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: Colors.kertas,
-  },
-  header: {
-    backgroundColor: Colors.putih,
-    borderBottomWidth: Sizes.borderWidth,
-    borderBottomColor: Colors.garis,
-    paddingHorizontal: Spacing.lg,
-    paddingBottom: Spacing.md,
-    gap: Spacing.md,
-  },
-  headerTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: Spacing.sm,
-  },
-  headerLeftGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
-    flexShrink: 1,
-  },
-  backButton: {
-    width: Sizes.touchMin,
-    height: Sizes.touchMin,
-    borderRadius: Radius.button,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginLeft: -Spacing.sm,
-  },
-  backButtonPressed: {
-    backgroundColor: Colors.kertas,
-  },
-  headerTitle: {
-    ...Typography.screenTitle,
-    color: Colors.tinta,
-    flexShrink: 1,
-  },
-  headerCount: {
-    ...Typography.label,
-    color: Colors.abu,
-    fontVariant: ['tabular-nums'],
-  },
-  searchContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.putih,
-    borderWidth: Sizes.borderWidth,
-    borderColor: Colors.garis,
-    borderRadius: Radius.input,
-    minHeight: Sizes.touchMin,
-    paddingLeft: Spacing.md,
-    paddingRight: Spacing.xs,
-    gap: Spacing.sm,
-  },
-  searchInput: {
-    flex: 1,
-    ...Typography.body,
-    color: Colors.arang,
-    paddingVertical: Spacing.sm,
-  },
-  clearSearchButton: {
-    width: Sizes.touchMin,
-    height: Sizes.touchMin,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  categoryScroll: {
-    gap: Spacing.sm,
-    paddingVertical: Spacing.xs,
-  },
-  categoryChip: {
-    minHeight: Sizes.chipMinHeight,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.sm,
-    borderRadius: Radius.chip,
-    backgroundColor: Colors.putih,
-    borderWidth: Sizes.borderWidth,
-    borderColor: Colors.garis,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  categoryChipActive: {
-    backgroundColor: Colors.tinta,
-    borderColor: Colors.tinta,
-  },
-  categoryChipText: {
-    ...Typography.labelBold,
-    color: Colors.arang,
-  },
-  categoryChipTextActive: {
-    color: Colors.putih,
-  },
-  listContent: {
-    padding: Spacing.lg,
-    flexGrow: 1,
-  },
-  listSeparator: {
-    height: Spacing.sm,
-  },
-  productRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: Colors.putih,
-    borderWidth: Sizes.borderWidth,
-    borderColor: Colors.garis,
-    borderRadius: Radius.card,
-    minHeight: Sizes.rowMinHeight,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.md,
-    gap: Spacing.md,
-  },
-  productRowPressed: {
-    backgroundColor: Colors.kertas,
-  },
-  productInfo: {
-    flex: 1,
-    gap: Spacing.xs,
-  },
-  productName: {
-    ...Typography.bodyBold,
-    color: Colors.arang,
-  },
-  productMetaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: Spacing.sm,
-  },
-  productCategory: {
-    ...Typography.label,
-    color: Colors.abu,
-  },
-  habisBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
-  },
-  habisText: {
-    ...Typography.labelBold,
-    color: Colors.batal,
-  },
-  productPriceGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
-    flexShrink: 0,
-  },
-  productPrice: {
-    ...Typography.bodyBold,
-    color: Colors.arang,
-    fontVariant: ['tabular-nums'],
-  },
-  textMuted: {
-    color: Colors.abu,
-  },
-  stateBox: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingVertical: Spacing.xxl,
-    paddingHorizontal: Spacing.lg,
-    gap: Spacing.md,
-  },
-  stateTitle: {
-    ...Typography.body,
-    color: Colors.abu,
-    textAlign: 'center',
-  },
-  stateButton: {
-    minHeight: Sizes.primaryButtonHeight,
-    paddingHorizontal: Spacing.xl,
-    borderRadius: Radius.button,
-    backgroundColor: Colors.tinta,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  stateButtonPressed: {
-    backgroundColor: Colors.tintaPressed,
-  },
-  stateButtonText: {
-    ...Typography.bodyBold,
-    color: Colors.putih,
-  },
-  secondaryButton: {
-    minHeight: Sizes.touchMin,
-    paddingHorizontal: Spacing.xl,
-    borderRadius: Radius.button,
-    backgroundColor: Colors.putih,
-    borderWidth: Sizes.secondaryBorderWidth,
-    borderColor: Colors.tinta,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  secondaryButtonPressed: {
-    backgroundColor: Colors.kertas,
-  },
-  secondaryButtonText: {
-    ...Typography.bodyBold,
-    color: Colors.tinta,
-  },
-  toast: {
-    position: 'absolute',
-    left: Spacing.lg,
-    right: Spacing.lg,
-    alignItems: 'center',
-  },
-  toastBubble: {
-    backgroundColor: Colors.arang,
-    borderRadius: Radius.button,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.md,
-  },
-  toastText: {
-    ...Typography.labelBold,
-    color: Colors.putih,
-  },
-  fab: {
-    position: 'absolute',
-    right: Spacing.lg,
-    width: Sizes.fabSize,
-    height: Sizes.fabSize,
-    borderRadius: Radius.button,
-    backgroundColor: Colors.tinta,
-    justifyContent: 'center',
-    alignItems: 'center',
-    ...Shadow.floating,
-  },
-  fabPressed: {
-    backgroundColor: Colors.tintaPressed,
-  },
-});
+const createStyles = (colors: ThemeColors, shadow: ThemeShadow) =>
+  StyleSheet.create({
+    screen: {
+      flex: 1,
+      backgroundColor: colors.kertas,
+    },
+    header: {
+      backgroundColor: colors.putih,
+      borderBottomWidth: Sizes.borderWidth,
+      borderBottomColor: colors.garis,
+      paddingHorizontal: Spacing.lg,
+      paddingBottom: Spacing.md,
+      gap: Spacing.md,
+    },
+    headerTitleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      flexWrap: 'wrap',
+      gap: Spacing.sm,
+    },
+    headerLeftGroup: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: Spacing.xs,
+      flexShrink: 1,
+    },
+    backButton: {
+      width: Sizes.touchMin,
+      height: Sizes.touchMin,
+      borderRadius: Radius.button,
+      justifyContent: 'center',
+      alignItems: 'center',
+      marginLeft: -Spacing.sm,
+    },
+    backButtonPressed: {
+      backgroundColor: colors.surfacePressed,
+    },
+    headerTitle: {
+      ...Typography.screenTitle,
+      color: colors.tintaInk,
+      flexShrink: 1,
+    },
+    headerCount: {
+      ...Typography.label,
+      color: colors.abu,
+      fontVariant: ['tabular-nums'],
+    },
+    searchContainer: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.controlBorder,
+      borderRadius: Radius.input,
+      minHeight: Sizes.touchMin,
+      paddingLeft: Spacing.md,
+      paddingRight: Spacing.xs,
+      gap: Spacing.sm,
+    },
+    searchInput: {
+      flex: 1,
+      ...Typography.body,
+      color: colors.arang,
+      paddingVertical: Spacing.sm,
+    },
+    clearSearchButton: {
+      width: Sizes.touchMin,
+      height: Sizes.touchMin,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    categoryScroll: {
+      gap: Spacing.sm,
+      paddingVertical: Spacing.xs,
+    },
+    categoryChip: {
+      minHeight: Sizes.chipMinHeight,
+      paddingHorizontal: Spacing.lg,
+      paddingVertical: Spacing.sm,
+      borderRadius: Radius.chip,
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.controlBorder,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    categoryChipActive: {
+      backgroundColor: colors.tinta,
+      borderColor: colors.tinta,
+    },
+    categoryChipText: {
+      ...Typography.labelBold,
+      color: colors.arang,
+    },
+    categoryChipTextActive: {
+      color: colors.onSolid,
+    },
+    listContent: {
+      padding: Spacing.lg,
+      flexGrow: 1,
+    },
+    listSeparator: {
+      height: Spacing.sm,
+    },
+    productRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.controlBorder,
+      borderRadius: Radius.card,
+      minHeight: Sizes.rowMinHeight,
+      paddingHorizontal: Spacing.lg,
+      paddingVertical: Spacing.md,
+      gap: Spacing.md,
+    },
+    productRowPressed: {
+      backgroundColor: colors.surfacePressed,
+    },
+    productInfo: {
+      flex: 1,
+      gap: Spacing.xs,
+    },
+    productName: {
+      ...Typography.bodyBold,
+      color: colors.arang,
+    },
+    productMetaRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      flexWrap: 'wrap',
+      gap: Spacing.sm,
+    },
+    productCategory: {
+      ...Typography.label,
+      color: colors.abu,
+    },
+    habisBadge: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: Spacing.xs,
+    },
+    habisText: {
+      ...Typography.labelBold,
+      color: colors.batalInk,
+    },
+    productPriceGroup: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: Spacing.xs,
+      flexShrink: 0,
+    },
+    productPrice: {
+      ...Typography.bodyBold,
+      color: colors.arang,
+      fontVariant: ['tabular-nums'],
+    },
+    textMuted: {
+      color: colors.abu,
+    },
+    stateBox: {
+      flex: 1,
+      justifyContent: 'center',
+      alignItems: 'center',
+      paddingVertical: Spacing.xxl,
+      paddingHorizontal: Spacing.lg,
+      gap: Spacing.md,
+    },
+    stateTitle: {
+      ...Typography.body,
+      color: colors.abu,
+      textAlign: 'center',
+    },
+    stateButton: {
+      minHeight: Sizes.primaryButtonHeight,
+      paddingHorizontal: Spacing.xl,
+      borderRadius: Radius.button,
+      backgroundColor: colors.tinta,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    stateButtonPressed: {
+      backgroundColor: colors.tintaPressed,
+    },
+    stateButtonText: {
+      ...Typography.bodyBold,
+      color: colors.onSolid,
+    },
+    secondaryButton: {
+      minHeight: Sizes.touchMin,
+      paddingHorizontal: Spacing.xl,
+      borderRadius: Radius.button,
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.secondaryBorderWidth,
+      borderColor: colors.tintaInk,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    secondaryButtonPressed: {
+      backgroundColor: colors.surfacePressed,
+    },
+    secondaryButtonText: {
+      ...Typography.bodyBold,
+      color: colors.tintaInk,
+    },
+    toast: {
+      position: 'absolute',
+      left: Spacing.lg,
+      right: Spacing.lg,
+      alignItems: 'center',
+    },
+    toastBubble: {
+      backgroundColor: colors.toastBg,
+      borderRadius: Radius.button,
+      paddingHorizontal: Spacing.lg,
+      paddingVertical: Spacing.md,
+    },
+    toastText: {
+      ...Typography.labelBold,
+      color: colors.toastText,
+    },
+    fab: {
+      position: 'absolute',
+      right: Spacing.lg,
+      width: Sizes.fabSize,
+      height: Sizes.fabSize,
+      borderRadius: Radius.button,
+      backgroundColor: colors.tinta,
+      justifyContent: 'center',
+      alignItems: 'center',
+      ...shadow.floating,
+    },
+    fabPressed: {
+      backgroundColor: colors.tintaPressed,
+    },
+  });

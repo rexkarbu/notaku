@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -12,7 +12,14 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Colors, Radius, Sizes, Spacing, Typography } from '@/constants/theme';
+import {
+  Radius,
+  Sizes,
+  Spacing,
+  type ThemeColors,
+  Typography,
+} from '@/constants/theme';
+import { useTheme } from '@/context/ThemeContext';
 import { listActiveOrders } from '@/repositories';
 import type { ActiveOrderSummary } from '@/types/database';
 import { formatRupiah, formatTimeHHmm } from '@/utils/format';
@@ -21,6 +28,8 @@ export default function TakeawayOrdersScreen() {
   const db = useSQLiteContext();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
 
   const [orders, setOrders] = useState<ActiveOrderSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -91,7 +100,7 @@ export default function TakeawayOrdersScreen() {
         <Ionicons
           name="chevron-forward"
           size={Sizes.iconInline}
-          color={Colors.abu}
+          color={colors.abu}
         />
       </View>
     </Pressable>
@@ -101,7 +110,7 @@ export default function TakeawayOrdersScreen() {
     if (loading) {
       return (
         <View style={styles.centerState}>
-          <ActivityIndicator size="large" color={Colors.tinta} />
+          <ActivityIndicator size="large" color={colors.tintaInk} />
           <Text style={styles.stateText}>Memuat pesanan bawa pulang...</Text>
         </View>
       );
@@ -113,7 +122,7 @@ export default function TakeawayOrdersScreen() {
           <Ionicons
             name="alert-circle-outline"
             size={Sizes.iconLarge}
-            color={Colors.batal}
+            color={colors.batalInk}
           />
           <Text style={styles.stateText}>{error}</Text>
           <Pressable
@@ -158,7 +167,7 @@ export default function TakeawayOrdersScreen() {
           <Ionicons
             name="arrow-back"
             size={Sizes.iconButton}
-            color={Colors.tinta}
+            color={colors.tintaInk}
           />
         </Pressable>
         <Text style={styles.headerTitle}>Tanpa Meja / Bawa Pulang</Text>
@@ -191,7 +200,7 @@ export default function TakeawayOrdersScreen() {
           accessibilityRole="button"
           accessibilityLabel="Buat pesanan baru"
         >
-          <Ionicons name="add" size={Sizes.iconButton} color={Colors.putih} />
+          <Ionicons name="add" size={Sizes.iconButton} color={colors.onSolid} />
           <Text style={styles.primaryButtonText}>Pesanan Baru</Text>
         </Pressable>
       </View>
@@ -199,137 +208,135 @@ export default function TakeawayOrdersScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: Colors.kertas,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.putih,
-    borderBottomWidth: Sizes.borderWidth,
-    borderBottomColor: Colors.garis,
-    paddingHorizontal: Spacing.sm,
-    paddingRight: Spacing.lg,
-    paddingBottom: Spacing.sm,
-    gap: Spacing.xs,
-  },
-  backButton: {
-    width: Sizes.touchMin,
-    height: Sizes.touchMin,
-    borderRadius: Radius.button,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  headerTitle: {
-    ...Typography.screenTitle,
-    color: Colors.tinta,
-    flex: 1,
-  },
-  headerCount: {
-    ...Typography.labelBold,
-    color: Colors.abu,
-    fontVariant: ['tabular-nums'],
-  },
-  listContent: {
-    padding: Spacing.lg,
-    flexGrow: 1,
-  },
-  separator: {
-    height: Spacing.sm,
-  },
-  card: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: Colors.putih,
-    borderWidth: Sizes.borderWidth,
-    borderColor: Colors.garis,
-    borderRadius: Radius.card,
-    minHeight: Sizes.cardRowMinHeight,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.md,
-    gap: Spacing.md,
-  },
-  cardPressed: {
-    backgroundColor: Colors.kertas,
-  },
-  cardInfo: {
-    flex: 1,
-    gap: Spacing.xs,
-  },
-  cardTitle: {
-    ...Typography.bodyBold,
-    color: Colors.arang,
-  },
-  cardMeta: {
-    ...Typography.label,
-    color: Colors.abu,
-    fontVariant: ['tabular-nums'],
-  },
-  cardRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
-    flexShrink: 0,
-  },
-  cardTotal: {
-    ...Typography.bodyBold,
-    color: Colors.arang,
-    fontVariant: ['tabular-nums'],
-  },
-  centerState: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: Spacing.lg,
-    gap: Spacing.md,
-  },
-  stateText: {
-    ...Typography.body,
-    color: Colors.abu,
-    textAlign: 'center',
-  },
-  secondaryButton: {
-    minHeight: Sizes.touchMin,
-    paddingHorizontal: Spacing.xl,
-    borderRadius: Radius.button,
-    backgroundColor: Colors.putih,
-    borderWidth: Sizes.secondaryBorderWidth,
-    borderColor: Colors.tinta,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  secondaryButtonText: {
-    ...Typography.bodyBold,
-    color: Colors.tinta,
-  },
-  bottomBar: {
-    backgroundColor: Colors.putih,
-    borderTopWidth: Sizes.borderWidth,
-    borderTopColor: Colors.garis,
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.md,
-  },
-  primaryButton: {
-    flexDirection: 'row',
-    minHeight: Sizes.primaryButtonHeight,
-    borderRadius: Radius.button,
-    backgroundColor: Colors.tinta,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: Spacing.lg,
-    gap: Spacing.sm,
-  },
-  primaryButtonPressed: {
-    backgroundColor: Colors.tintaPressed,
-  },
-  primaryButtonText: {
-    ...Typography.bodyBold,
-    color: Colors.putih,
-  },
-  disabledButton: {
-    opacity: 0.6,
-  },
-});
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
+    screen: {
+      flex: 1,
+      backgroundColor: colors.kertas,
+    },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: colors.putih,
+      borderBottomWidth: Sizes.borderWidth,
+      borderBottomColor: colors.garis,
+      paddingHorizontal: Spacing.sm,
+      paddingRight: Spacing.lg,
+      paddingBottom: Spacing.sm,
+      gap: Spacing.xs,
+    },
+    backButton: {
+      width: Sizes.touchMin,
+      height: Sizes.touchMin,
+      borderRadius: Radius.button,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    headerTitle: {
+      ...Typography.screenTitle,
+      color: colors.tintaInk,
+      flex: 1,
+    },
+    headerCount: {
+      ...Typography.labelBold,
+      color: colors.abu,
+      fontVariant: ['tabular-nums'],
+    },
+    listContent: {
+      padding: Spacing.lg,
+      flexGrow: 1,
+    },
+    separator: {
+      height: Spacing.sm,
+    },
+    card: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.controlBorder,
+      borderRadius: Radius.card,
+      minHeight: Sizes.cardRowMinHeight,
+      paddingHorizontal: Spacing.lg,
+      paddingVertical: Spacing.md,
+      gap: Spacing.md,
+    },
+    cardPressed: {
+      backgroundColor: colors.surfacePressed,
+    },
+    cardInfo: {
+      flex: 1,
+      gap: Spacing.xs,
+    },
+    cardTitle: {
+      ...Typography.bodyBold,
+      color: colors.arang,
+    },
+    cardMeta: {
+      ...Typography.label,
+      color: colors.abu,
+      fontVariant: ['tabular-nums'],
+    },
+    cardRight: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: Spacing.xs,
+      flexShrink: 0,
+    },
+    cardTotal: {
+      ...Typography.bodyBold,
+      color: colors.arang,
+      fontVariant: ['tabular-nums'],
+    },
+    centerState: {
+      flex: 1,
+      justifyContent: 'center',
+      alignItems: 'center',
+      padding: Spacing.lg,
+      gap: Spacing.md,
+    },
+    stateText: {
+      ...Typography.body,
+      color: colors.abu,
+      textAlign: 'center',
+    },
+    secondaryButton: {
+      minHeight: Sizes.touchMin,
+      paddingHorizontal: Spacing.xl,
+      borderRadius: Radius.button,
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.secondaryBorderWidth,
+      borderColor: colors.tintaInk,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    secondaryButtonText: {
+      ...Typography.bodyBold,
+      color: colors.tintaInk,
+    },
+    bottomBar: {
+      backgroundColor: colors.putih,
+      borderTopWidth: Sizes.borderWidth,
+      borderTopColor: colors.garis,
+      paddingHorizontal: Spacing.lg,
+      paddingTop: Spacing.md,
+    },
+    primaryButton: {
+      flexDirection: 'row',
+      minHeight: Sizes.primaryButtonHeight,
+      borderRadius: Radius.button,
+      backgroundColor: colors.tinta,
+      justifyContent: 'center',
+      alignItems: 'center',
+      paddingHorizontal: Spacing.lg,
+      gap: Spacing.sm,
+    },
+    primaryButtonPressed: {
+      backgroundColor: colors.tintaPressed,
+    },
+    primaryButtonText: {
+      ...Typography.bodyBold,
+      color: colors.onSolid,
+    },
+  });

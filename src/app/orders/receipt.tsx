@@ -18,14 +18,15 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import ViewShot, { type ViewShotRef } from 'react-native-view-shot';
 
 import {
-  Colors,
   Radius,
   ReceiptTypography,
-  Shadow,
   Sizes,
   Spacing,
+  type ThemeColors,
+  type ThemeShadow,
   Typography,
 } from '@/constants/theme';
+import { useTheme } from '@/context/ThemeContext';
 import { getOrderById } from '@/repositories';
 import type { OrderWithItems } from '@/types/database';
 import { formatFriendlyError, setFlashMessage } from '@/utils/feedback';
@@ -46,6 +47,8 @@ export default function ReceiptScreen() {
   const db = useSQLiteContext();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { colors, shadow } = useTheme();
+  const styles = useMemo(() => createStyles(colors, shadow), [colors, shadow]);
   const { id, from } = useLocalSearchParams<{ id?: string; from?: string }>();
   const isFromReport = from === 'report';
 
@@ -184,7 +187,7 @@ export default function ReceiptScreen() {
           <Text style={styles.headerTitle}>Struk pembayaran</Text>
         </View>
         <View style={styles.centerState}>
-          <ActivityIndicator size="large" color={Colors.tinta} />
+          <ActivityIndicator size="large" color={colors.tintaInk} />
           <Text style={styles.stateText}>Menyiapkan struk...</Text>
         </View>
       </View>
@@ -201,7 +204,7 @@ export default function ReceiptScreen() {
           <Ionicons
             name="alert-circle-outline"
             size={Sizes.iconLarge}
-            color={Colors.batal}
+            color={colors.batalInk}
           />
           <Text style={styles.stateText}>
             {loadError ?? 'Struk hanya tersedia untuk pesanan yang sudah lunas.'}
@@ -244,14 +247,14 @@ export default function ReceiptScreen() {
               <Ionicons
                 name="arrow-back"
                 size={Sizes.iconButton}
-                color={Colors.tinta}
+                color={colors.tintaInk}
               />
             </Pressable>
           ) : (
             <Ionicons
               name="checkmark-circle-outline"
               size={Sizes.iconButton}
-              color={Colors.lunas}
+              color={colors.lunasInk}
             />
           )}
           <Text style={styles.headerTitle}>
@@ -271,7 +274,7 @@ export default function ReceiptScreen() {
           <Ionicons
             name="create-outline"
             size={Sizes.iconInline}
-            color={Colors.tinta}
+            color={colors.tintaInk}
           />
           <Text style={styles.editNameText}>Nama Warkop</Text>
         </Pressable>
@@ -344,7 +347,7 @@ export default function ReceiptScreen() {
             <Ionicons
               name="alert-circle-outline"
               size={Sizes.iconInline}
-              color={Colors.batal}
+              color={colors.batalInk}
             />
             <Text style={styles.errorBannerText}>{shareError}</Text>
           </View>
@@ -371,7 +374,7 @@ export default function ReceiptScreen() {
           <Ionicons
             name="share-outline"
             size={Sizes.iconInline}
-            color={Colors.putih}
+            color={colors.onSolid}
           />
           <Text style={styles.primaryButtonText}>
             {sharingImage ? 'Menyiapkan...' : 'Bagikan'}
@@ -430,7 +433,7 @@ export default function ReceiptScreen() {
               <Ionicons
                 name="image-outline"
                 size={Sizes.iconInline}
-                color={Colors.putih}
+                color={colors.onSolid}
               />
               <Text style={styles.primaryButtonText}>Bagikan sebagai gambar</Text>
             </Pressable>
@@ -447,7 +450,7 @@ export default function ReceiptScreen() {
               <Ionicons
                 name="document-text-outline"
                 size={Sizes.iconInline}
-                color={Colors.tinta}
+                color={colors.tintaInk}
               />
               <Text style={styles.secondaryButtonText}>Bagikan sebagai teks</Text>
             </Pressable>
@@ -494,7 +497,7 @@ export default function ReceiptScreen() {
                 }
               }}
               placeholder="Contoh: Warkop Pak Slamet"
-              placeholderTextColor={Colors.abu}
+              placeholderTextColor={colors.abu}
               maxLength={60}
               editable={!savingName}
               accessibilityLabel="Nama warkop"
@@ -540,327 +543,328 @@ export default function ReceiptScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: Colors.kertas,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: Colors.putih,
-    borderBottomWidth: Sizes.borderWidth,
-    borderBottomColor: Colors.garis,
-    paddingHorizontal: Spacing.lg,
-    paddingBottom: Spacing.md,
-    gap: Spacing.sm,
-  },
-  headerLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-    flex: 1,
-  },
-  backButton: {
-    width: Sizes.touchMin,
-    height: Sizes.touchMin,
-    borderRadius: Radius.button,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginLeft: -Spacing.sm,
-  },
-  headerTitle: {
-    ...Typography.screenTitle,
-    color: Colors.tinta,
-    flexShrink: 1,
-  },
-  editNameButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: Sizes.touchMin,
-    paddingHorizontal: Spacing.md,
-    borderRadius: Radius.button,
-    borderWidth: Sizes.borderWidth,
-    borderColor: Colors.garis,
-    gap: Spacing.xs,
-  },
-  editNameText: {
-    ...Typography.labelBold,
-    color: Colors.tinta,
-  },
-  pressedSurface: {
-    backgroundColor: Colors.kertas,
-  },
-  centerState: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: Spacing.lg,
-    gap: Spacing.md,
-  },
-  stateText: {
-    ...Typography.body,
-    color: Colors.abu,
-    textAlign: 'center',
-  },
-  scrollContent: {
-    padding: Spacing.lg,
-    alignItems: 'center',
-    gap: Spacing.lg,
-  },
-  receiptCard: {
-    width: '100%',
-    maxWidth: Sizes.receiptMaxWidth,
-    backgroundColor: Colors.putih,
-    borderWidth: Sizes.borderWidth,
-    borderColor: Colors.garis,
-    borderRadius: Radius.card,
-    padding: Spacing.lg,
-    gap: Spacing.sm,
-  },
-  receiptStoreName: {
-    ...ReceiptTypography.storeName,
-    color: Colors.arang,
-    textAlign: 'center',
-  },
-  receiptMeta: {
-    ...ReceiptTypography.body,
-    color: Colors.arang,
-  },
-  receiptDivider: {
-    ...ReceiptTypography.body,
-    color: Colors.abu,
-    textAlign: 'center',
-  },
-  receiptItems: {
-    gap: Spacing.sm,
-  },
-  receiptItemBlock: {
-    gap: Spacing.xs,
-  },
-  receiptItemName: {
-    ...ReceiptTypography.itemTitle,
-    color: Colors.arang,
-  },
-  receiptLine: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'baseline',
-    gap: Spacing.sm,
-  },
-  receiptQtyPrice: {
-    ...ReceiptTypography.body,
-    color: Colors.abu,
-    fontVariant: ['tabular-nums'],
-  },
-  receiptAmount: {
-    ...ReceiptTypography.body,
-    color: Colors.arang,
-    fontVariant: ['tabular-nums'],
-    textAlign: 'right',
-  },
-  receiptTotals: {
-    gap: Spacing.xs,
-  },
-  receiptTotalLabel: {
-    ...ReceiptTypography.total,
-    color: Colors.arang,
-  },
-  receiptTotalValue: {
-    ...ReceiptTypography.total,
-    color: Colors.arang,
-    fontVariant: ['tabular-nums'],
-    textAlign: 'right',
-  },
-  receiptFooter: {
-    ...ReceiptTypography.body,
-    color: Colors.arang,
-    textAlign: 'center',
-  },
-  errorBanner: {
-    width: '100%',
-    maxWidth: Sizes.receiptMaxWidth,
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.putih,
-    borderWidth: Sizes.borderWidth,
-    borderColor: Colors.batal,
-    borderRadius: Radius.card,
-    padding: Spacing.md,
-    gap: Spacing.sm,
-  },
-  errorBannerText: {
-    ...Typography.label,
-    color: Colors.batal,
-    flex: 1,
-  },
-  bottomBar: {
-    backgroundColor: Colors.putih,
-    borderTopWidth: Sizes.borderWidth,
-    borderTopColor: Colors.garis,
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.md,
-    gap: Spacing.sm,
-  },
-  primaryButton: {
-    flexDirection: 'row',
-    minHeight: Sizes.primaryButtonHeight,
-    borderRadius: Radius.button,
-    backgroundColor: Colors.tinta,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: Spacing.xl,
-    gap: Spacing.sm,
-  },
-  compactButton: {
-    alignSelf: 'center',
-  },
-  primaryButtonPressed: {
-    backgroundColor: Colors.tintaPressed,
-  },
-  primaryButtonText: {
-    ...Typography.bodyBold,
-    color: Colors.putih,
-  },
-  secondaryButtonText: {
-    ...Typography.bodyBold,
-    color: Colors.tinta,
-  },
-  doneButton: {
-    minHeight: Sizes.primaryButtonHeight,
-    borderRadius: Radius.button,
-    backgroundColor: Colors.putih,
-    borderWidth: Sizes.secondaryBorderWidth,
-    borderColor: Colors.tinta,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: Spacing.xl,
-  },
-  doneButtonText: {
-    ...Typography.bodyBold,
-    color: Colors.tinta,
-  },
-  disabledButton: {
-    opacity: 0.6,
-  },
-  sheetBackdrop: {
-    flex: 1,
-    backgroundColor: Colors.scrim,
-    justifyContent: 'flex-end',
-  },
-  sheetCard: {
-    backgroundColor: Colors.putih,
-    borderTopLeftRadius: Radius.card,
-    borderTopRightRadius: Radius.card,
-    borderTopWidth: Sizes.borderWidth,
-    borderColor: Colors.garis,
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.lg,
-    gap: Spacing.md,
-    ...Shadow.floating,
-  },
-  sheetTitle: {
-    ...Typography.sectionTitle,
-    color: Colors.arang,
-  },
-  sheetOptionPrimary: {
-    flexDirection: 'row',
-    minHeight: Sizes.primaryButtonHeight,
-    borderRadius: Radius.button,
-    backgroundColor: Colors.tinta,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: Spacing.lg,
-    gap: Spacing.sm,
-  },
-  sheetOptionSecondary: {
-    flexDirection: 'row',
-    minHeight: Sizes.primaryButtonHeight,
-    borderRadius: Radius.button,
-    backgroundColor: Colors.putih,
-    borderWidth: Sizes.secondaryBorderWidth,
-    borderColor: Colors.tinta,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: Spacing.lg,
-    gap: Spacing.sm,
-  },
-  sheetCancelButton: {
-    minHeight: Sizes.touchMin,
-    borderRadius: Radius.button,
-    backgroundColor: Colors.putih,
-    borderWidth: Sizes.borderWidth,
-    borderColor: Colors.garis,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: Spacing.lg,
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: Colors.scrim,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: Spacing.lg,
-  },
-  modalCard: {
-    width: '100%',
-    maxWidth: Sizes.modalMaxWidth,
-    backgroundColor: Colors.putih,
-    borderRadius: Radius.card,
-    borderWidth: Sizes.borderWidth,
-    borderColor: Colors.garis,
-    padding: Spacing.xl,
-    gap: Spacing.md,
-  },
-  modalTitle: {
-    ...Typography.sectionTitle,
-    color: Colors.arang,
-  },
-  modalInput: {
-    backgroundColor: Colors.kertas,
-    borderWidth: Sizes.borderWidth,
-    borderColor: Colors.garis,
-    borderRadius: Radius.input,
-    minHeight: Sizes.touchMin,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
-    ...Typography.body,
-    color: Colors.arang,
-  },
-  modalInputError: {
-    borderColor: Colors.batal,
-  },
-  modalErrorText: {
-    ...Typography.label,
-    color: Colors.batal,
-  },
-  modalActions: {
-    flexDirection: 'row',
-    gap: Spacing.md,
-  },
-  modalButton: {
-    flex: 1,
-    minHeight: Sizes.touchMin,
-    borderRadius: Radius.button,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: Spacing.md,
-  },
-  modalCancelButton: {
-    backgroundColor: Colors.putih,
-    borderWidth: Sizes.secondaryBorderWidth,
-    borderColor: Colors.garis,
-  },
-  modalCancelText: {
-    ...Typography.bodyBold,
-    color: Colors.arang,
-  },
-  modalSaveButton: {
-    backgroundColor: Colors.tinta,
-  },
-  modalSaveText: {
-    ...Typography.bodyBold,
-    color: Colors.putih,
-  },
-});
+const createStyles = (colors: ThemeColors, shadow: ThemeShadow) =>
+  StyleSheet.create({
+    screen: {
+      flex: 1,
+      backgroundColor: colors.kertas,
+    },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      backgroundColor: colors.putih,
+      borderBottomWidth: Sizes.borderWidth,
+      borderBottomColor: colors.garis,
+      paddingHorizontal: Spacing.lg,
+      paddingBottom: Spacing.md,
+      gap: Spacing.sm,
+    },
+    headerLeft: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: Spacing.sm,
+      flex: 1,
+    },
+    backButton: {
+      width: Sizes.touchMin,
+      height: Sizes.touchMin,
+      borderRadius: Radius.button,
+      justifyContent: 'center',
+      alignItems: 'center',
+      marginLeft: -Spacing.sm,
+    },
+    headerTitle: {
+      ...Typography.screenTitle,
+      color: colors.tintaInk,
+      flexShrink: 1,
+    },
+    editNameButton: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      minHeight: Sizes.touchMin,
+      paddingHorizontal: Spacing.md,
+      borderRadius: Radius.button,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.controlBorder,
+      gap: Spacing.xs,
+    },
+    editNameText: {
+      ...Typography.labelBold,
+      color: colors.tintaInk,
+    },
+    pressedSurface: {
+      backgroundColor: colors.surfacePressed,
+    },
+    centerState: {
+      flex: 1,
+      justifyContent: 'center',
+      alignItems: 'center',
+      padding: Spacing.lg,
+      gap: Spacing.md,
+    },
+    stateText: {
+      ...Typography.body,
+      color: colors.abu,
+      textAlign: 'center',
+    },
+    scrollContent: {
+      padding: Spacing.lg,
+      alignItems: 'center',
+      gap: Spacing.lg,
+    },
+    receiptCard: {
+      width: '100%',
+      maxWidth: Sizes.receiptMaxWidth,
+      backgroundColor: colors.receiptPaper,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.receiptBorder,
+      borderRadius: Radius.card,
+      padding: Spacing.lg,
+      gap: Spacing.sm,
+    },
+    receiptStoreName: {
+      ...ReceiptTypography.storeName,
+      color: colors.receiptInk,
+      textAlign: 'center',
+    },
+    receiptMeta: {
+      ...ReceiptTypography.body,
+      color: colors.receiptInk,
+    },
+    receiptDivider: {
+      ...ReceiptTypography.body,
+      color: colors.receiptMuted,
+      textAlign: 'center',
+    },
+    receiptItems: {
+      gap: Spacing.sm,
+    },
+    receiptItemBlock: {
+      gap: Spacing.xs,
+    },
+    receiptItemName: {
+      ...ReceiptTypography.itemTitle,
+      color: colors.receiptInk,
+    },
+    receiptLine: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'baseline',
+      gap: Spacing.sm,
+    },
+    receiptQtyPrice: {
+      ...ReceiptTypography.body,
+      color: colors.receiptMuted,
+      fontVariant: ['tabular-nums'],
+    },
+    receiptAmount: {
+      ...ReceiptTypography.body,
+      color: colors.receiptInk,
+      fontVariant: ['tabular-nums'],
+      textAlign: 'right',
+    },
+    receiptTotals: {
+      gap: Spacing.xs,
+    },
+    receiptTotalLabel: {
+      ...ReceiptTypography.total,
+      color: colors.receiptInk,
+    },
+    receiptTotalValue: {
+      ...ReceiptTypography.total,
+      color: colors.receiptInk,
+      fontVariant: ['tabular-nums'],
+      textAlign: 'right',
+    },
+    receiptFooter: {
+      ...ReceiptTypography.body,
+      color: colors.receiptInk,
+      textAlign: 'center',
+    },
+    errorBanner: {
+      width: '100%',
+      maxWidth: Sizes.receiptMaxWidth,
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.batalInk,
+      borderRadius: Radius.card,
+      padding: Spacing.md,
+      gap: Spacing.sm,
+    },
+    errorBannerText: {
+      ...Typography.label,
+      color: colors.batalInk,
+      flex: 1,
+    },
+    bottomBar: {
+      backgroundColor: colors.putih,
+      borderTopWidth: Sizes.borderWidth,
+      borderTopColor: colors.garis,
+      paddingHorizontal: Spacing.lg,
+      paddingTop: Spacing.md,
+      gap: Spacing.sm,
+    },
+    primaryButton: {
+      flexDirection: 'row',
+      minHeight: Sizes.primaryButtonHeight,
+      borderRadius: Radius.button,
+      backgroundColor: colors.tinta,
+      justifyContent: 'center',
+      alignItems: 'center',
+      paddingHorizontal: Spacing.xl,
+      gap: Spacing.sm,
+    },
+    compactButton: {
+      alignSelf: 'center',
+    },
+    primaryButtonPressed: {
+      backgroundColor: colors.tintaPressed,
+    },
+    primaryButtonText: {
+      ...Typography.bodyBold,
+      color: colors.onSolid,
+    },
+    secondaryButtonText: {
+      ...Typography.bodyBold,
+      color: colors.tintaInk,
+    },
+    doneButton: {
+      minHeight: Sizes.primaryButtonHeight,
+      borderRadius: Radius.button,
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.secondaryBorderWidth,
+      borderColor: colors.tintaInk,
+      justifyContent: 'center',
+      alignItems: 'center',
+      paddingHorizontal: Spacing.xl,
+    },
+    doneButtonText: {
+      ...Typography.bodyBold,
+      color: colors.tintaInk,
+    },
+    disabledButton: {
+      opacity: 0.6,
+    },
+    sheetBackdrop: {
+      flex: 1,
+      backgroundColor: colors.scrim,
+      justifyContent: 'flex-end',
+    },
+    sheetCard: {
+      backgroundColor: colors.putih,
+      borderTopLeftRadius: Radius.card,
+      borderTopRightRadius: Radius.card,
+      borderTopWidth: Sizes.borderWidth,
+      borderColor: colors.garis,
+      paddingHorizontal: Spacing.lg,
+      paddingTop: Spacing.lg,
+      gap: Spacing.md,
+      ...shadow.floating,
+    },
+    sheetTitle: {
+      ...Typography.sectionTitle,
+      color: colors.arang,
+    },
+    sheetOptionPrimary: {
+      flexDirection: 'row',
+      minHeight: Sizes.primaryButtonHeight,
+      borderRadius: Radius.button,
+      backgroundColor: colors.tinta,
+      justifyContent: 'center',
+      alignItems: 'center',
+      paddingHorizontal: Spacing.lg,
+      gap: Spacing.sm,
+    },
+    sheetOptionSecondary: {
+      flexDirection: 'row',
+      minHeight: Sizes.primaryButtonHeight,
+      borderRadius: Radius.button,
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.secondaryBorderWidth,
+      borderColor: colors.tintaInk,
+      justifyContent: 'center',
+      alignItems: 'center',
+      paddingHorizontal: Spacing.lg,
+      gap: Spacing.sm,
+    },
+    sheetCancelButton: {
+      minHeight: Sizes.touchMin,
+      borderRadius: Radius.button,
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.controlBorder,
+      justifyContent: 'center',
+      alignItems: 'center',
+      paddingHorizontal: Spacing.lg,
+    },
+    modalBackdrop: {
+      flex: 1,
+      backgroundColor: colors.scrim,
+      justifyContent: 'center',
+      alignItems: 'center',
+      paddingHorizontal: Spacing.lg,
+    },
+    modalCard: {
+      width: '100%',
+      maxWidth: Sizes.modalMaxWidth,
+      backgroundColor: colors.putih,
+      borderRadius: Radius.card,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.garis,
+      padding: Spacing.xl,
+      gap: Spacing.md,
+    },
+    modalTitle: {
+      ...Typography.sectionTitle,
+      color: colors.arang,
+    },
+    modalInput: {
+      backgroundColor: colors.kertas,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.controlBorder,
+      borderRadius: Radius.input,
+      minHeight: Sizes.touchMin,
+      paddingHorizontal: Spacing.md,
+      paddingVertical: Spacing.sm,
+      ...Typography.body,
+      color: colors.arang,
+    },
+    modalInputError: {
+      borderColor: colors.batalInk,
+    },
+    modalErrorText: {
+      ...Typography.label,
+      color: colors.batalInk,
+    },
+    modalActions: {
+      flexDirection: 'row',
+      gap: Spacing.md,
+    },
+    modalButton: {
+      flex: 1,
+      minHeight: Sizes.touchMin,
+      borderRadius: Radius.button,
+      justifyContent: 'center',
+      alignItems: 'center',
+      paddingHorizontal: Spacing.md,
+    },
+    modalCancelButton: {
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.secondaryBorderWidth,
+      borderColor: colors.controlBorder,
+    },
+    modalCancelText: {
+      ...Typography.bodyBold,
+      color: colors.arang,
+    },
+    modalSaveButton: {
+      backgroundColor: colors.tinta,
+    },
+    modalSaveText: {
+      ...Typography.bodyBold,
+      color: colors.onSolid,
+    },
+  });

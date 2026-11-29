@@ -15,7 +15,14 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Colors, Radius, Sizes, Spacing, Typography } from '@/constants/theme';
+import {
+  Radius,
+  Sizes,
+  Spacing,
+  type ThemeColors,
+  Typography,
+} from '@/constants/theme';
+import { useTheme } from '@/context/ThemeContext';
 import { getOrderById, payOrder } from '@/repositories';
 import type { OrderWithItems } from '@/types/database';
 import { formatFriendlyError } from '@/utils/feedback';
@@ -32,6 +39,8 @@ export default function PayOrderScreen() {
   const db = useSQLiteContext();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const { id } = useLocalSearchParams<{ id?: string }>();
 
   const orderId = useMemo(() => {
@@ -143,7 +152,7 @@ export default function PayOrderScreen() {
         <Ionicons
           name="arrow-back"
           size={Sizes.iconButton}
-          color={Colors.tinta}
+          color={colors.tintaInk}
         />
       </Pressable>
       <Text style={styles.headerTitle}>{headerTitle}</Text>
@@ -155,7 +164,7 @@ export default function PayOrderScreen() {
       <View style={styles.screen}>
         {renderHeader()}
         <View style={styles.centerState}>
-          <ActivityIndicator size="large" color={Colors.tinta} />
+          <ActivityIndicator size="large" color={colors.tintaInk} />
           <Text style={styles.stateText}>Memuat pembayaran...</Text>
         </View>
       </View>
@@ -170,7 +179,7 @@ export default function PayOrderScreen() {
           <Ionicons
             name="alert-circle-outline"
             size={Sizes.iconLarge}
-            color={Colors.batal}
+            color={colors.batalInk}
           />
           <Text style={styles.stateText}>
             {loadError ?? 'Pesanan tidak ditemukan.'}
@@ -253,7 +262,7 @@ export default function PayOrderScreen() {
                 value={cashText}
                 onChangeText={handleCashChange}
                 placeholder="0"
-                placeholderTextColor={Colors.abu}
+                placeholderTextColor={colors.abu}
                 keyboardType="number-pad"
                 maxLength={12}
                 editable={!submitting}
@@ -270,7 +279,7 @@ export default function PayOrderScreen() {
                   <Ionicons
                     name="close"
                     size={Sizes.iconInline}
-                    color={Colors.abu}
+                    color={colors.abu}
                   />
                 </Pressable>
               )}
@@ -348,7 +357,7 @@ export default function PayOrderScreen() {
                 <Ionicons
                   name="alert-circle-outline"
                   size={Sizes.iconButton}
-                  color={Colors.batal}
+                  color={colors.batalInk}
                 />
                 <Text style={styles.insufficientText}>
                   Uang kurang {formatRupiah(difference)}
@@ -359,7 +368,7 @@ export default function PayOrderScreen() {
                 <Ionicons
                   name="checkmark-circle-outline"
                   size={Sizes.iconButton}
-                  color={Colors.lunas}
+                  color={colors.lunasInk}
                 />
                 <Text style={styles.changeAmount}>
                   {formatRupiah(difference)}
@@ -373,7 +382,7 @@ export default function PayOrderScreen() {
               <Ionicons
                 name="alert-circle-outline"
                 size={Sizes.iconInline}
-                color={Colors.batal}
+                color={colors.batalInk}
               />
               <Text style={styles.errorBannerText}>{submitError}</Text>
             </View>
@@ -413,226 +422,227 @@ export default function PayOrderScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: Colors.kertas,
-  },
-  flex: {
-    flex: 1,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.putih,
-    borderBottomWidth: Sizes.borderWidth,
-    borderBottomColor: Colors.garis,
-    paddingHorizontal: Spacing.sm,
-    paddingRight: Spacing.lg,
-    paddingBottom: Spacing.sm,
-    gap: Spacing.xs,
-  },
-  backButton: {
-    width: Sizes.touchMin,
-    height: Sizes.touchMin,
-    borderRadius: Radius.button,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  pressedSurface: {
-    backgroundColor: Colors.kertas,
-  },
-  headerTitle: {
-    ...Typography.screenTitle,
-    color: Colors.tinta,
-    flex: 1,
-  },
-  centerState: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: Spacing.lg,
-    gap: Spacing.md,
-  },
-  stateText: {
-    ...Typography.body,
-    color: Colors.abu,
-    textAlign: 'center',
-  },
-  backActionButton: {
-    minHeight: Sizes.primaryButtonHeight,
-    paddingHorizontal: Spacing.xl,
-    borderRadius: Radius.button,
-    backgroundColor: Colors.tinta,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  backActionButtonPressed: {
-    backgroundColor: Colors.tintaPressed,
-  },
-  backActionText: {
-    ...Typography.bodyBold,
-    color: Colors.putih,
-  },
-  content: {
-    padding: Spacing.lg,
-    gap: Spacing.lg,
-  },
-  card: {
-    backgroundColor: Colors.putih,
-    borderWidth: Sizes.borderWidth,
-    borderColor: Colors.garis,
-    borderRadius: Radius.card,
-    padding: Spacing.lg,
-    gap: Spacing.xs,
-  },
-  cardInsufficient: {
-    borderColor: Colors.batal,
-  },
-  cardSufficient: {
-    borderColor: Colors.lunas,
-  },
-  sectionLabel: {
-    ...Typography.labelBold,
-    color: Colors.abu,
-  },
-  totalAmount: {
-    ...Typography.totalLarge,
-    color: Colors.arang,
-    fontVariant: ['tabular-nums'],
-  },
-  orderMeta: {
-    ...Typography.label,
-    color: Colors.abu,
-  },
-  fieldGroup: {
-    gap: Spacing.md,
-  },
-  fieldLabel: {
-    ...Typography.labelBold,
-    color: Colors.arang,
-  },
-  cashInputWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.putih,
-    borderWidth: Sizes.borderWidth,
-    borderColor: Colors.garis,
-    borderRadius: Radius.input,
-    minHeight: Sizes.primaryButtonHeight,
-    paddingLeft: Spacing.lg,
-    paddingRight: Spacing.xs,
-    gap: Spacing.sm,
-  },
-  currencyPrefix: {
-    ...Typography.sectionTitle,
-    color: Colors.abu,
-  },
-  cashInput: {
-    flex: 1,
-    ...Typography.screenTitle,
-    color: Colors.arang,
-    fontVariant: ['tabular-nums'],
-    paddingVertical: Spacing.sm,
-  },
-  clearButton: {
-    width: Sizes.touchMin,
-    height: Sizes.touchMin,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  quickGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: Spacing.sm,
-  },
-  quickChip: {
-    minHeight: Sizes.touchMin,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.sm,
-    borderRadius: Radius.chip,
-    backgroundColor: Colors.putih,
-    borderWidth: Sizes.borderWidth,
-    borderColor: Colors.garis,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  quickChipActive: {
-    backgroundColor: Colors.tinta,
-    borderColor: Colors.tinta,
-  },
-  quickChipText: {
-    ...Typography.labelBold,
-    color: Colors.arang,
-    fontVariant: ['tabular-nums'],
-  },
-  quickChipTextActive: {
-    color: Colors.putih,
-  },
-  changePlaceholder: {
-    ...Typography.body,
-    color: Colors.abu,
-  },
-  statusRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-  },
-  insufficientText: {
-    ...Typography.totalLarge,
-    color: Colors.batal,
-    fontVariant: ['tabular-nums'],
-    flexShrink: 1,
-  },
-  changeAmount: {
-    ...Typography.totalLarge,
-    color: Colors.lunas,
-    fontVariant: ['tabular-nums'],
-    flexShrink: 1,
-  },
-  errorBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.putih,
-    borderWidth: Sizes.borderWidth,
-    borderColor: Colors.batal,
-    borderRadius: Radius.card,
-    padding: Spacing.md,
-    gap: Spacing.sm,
-  },
-  errorBannerText: {
-    ...Typography.label,
-    color: Colors.batal,
-    flex: 1,
-  },
-  bottomBar: {
-    backgroundColor: Colors.putih,
-    borderTopWidth: Sizes.borderWidth,
-    borderTopColor: Colors.garis,
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.md,
-  },
-  confirmButton: {
-    minHeight: Sizes.primaryButtonHeight,
-    borderRadius: Radius.button,
-    backgroundColor: Colors.lunas,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: Spacing.xl,
-  },
-  confirmButtonPressed: {
-    backgroundColor: Colors.lunasPressed,
-  },
-  confirmButtonDisabled: {
-    backgroundColor: Colors.kertas,
-    borderWidth: Sizes.borderWidth,
-    borderColor: Colors.garis,
-  },
-  confirmButtonText: {
-    ...Typography.bodyBold,
-    color: Colors.putih,
-  },
-  confirmButtonTextDisabled: {
-    color: Colors.abu,
-  },
-});
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
+    screen: {
+      flex: 1,
+      backgroundColor: colors.kertas,
+    },
+    flex: {
+      flex: 1,
+    },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: colors.putih,
+      borderBottomWidth: Sizes.borderWidth,
+      borderBottomColor: colors.garis,
+      paddingHorizontal: Spacing.sm,
+      paddingRight: Spacing.lg,
+      paddingBottom: Spacing.sm,
+      gap: Spacing.xs,
+    },
+    backButton: {
+      width: Sizes.touchMin,
+      height: Sizes.touchMin,
+      borderRadius: Radius.button,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    pressedSurface: {
+      backgroundColor: colors.surfacePressed,
+    },
+    headerTitle: {
+      ...Typography.screenTitle,
+      color: colors.tintaInk,
+      flex: 1,
+    },
+    centerState: {
+      flex: 1,
+      justifyContent: 'center',
+      alignItems: 'center',
+      padding: Spacing.lg,
+      gap: Spacing.md,
+    },
+    stateText: {
+      ...Typography.body,
+      color: colors.abu,
+      textAlign: 'center',
+    },
+    backActionButton: {
+      minHeight: Sizes.primaryButtonHeight,
+      paddingHorizontal: Spacing.xl,
+      borderRadius: Radius.button,
+      backgroundColor: colors.tinta,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    backActionButtonPressed: {
+      backgroundColor: colors.tintaPressed,
+    },
+    backActionText: {
+      ...Typography.bodyBold,
+      color: colors.onSolid,
+    },
+    content: {
+      padding: Spacing.lg,
+      gap: Spacing.lg,
+    },
+    card: {
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.garis,
+      borderRadius: Radius.card,
+      padding: Spacing.lg,
+      gap: Spacing.xs,
+    },
+    cardInsufficient: {
+      borderColor: colors.batalInk,
+    },
+    cardSufficient: {
+      borderColor: colors.lunasInk,
+    },
+    sectionLabel: {
+      ...Typography.labelBold,
+      color: colors.abu,
+    },
+    totalAmount: {
+      ...Typography.totalLarge,
+      color: colors.arang,
+      fontVariant: ['tabular-nums'],
+    },
+    orderMeta: {
+      ...Typography.label,
+      color: colors.abu,
+    },
+    fieldGroup: {
+      gap: Spacing.md,
+    },
+    fieldLabel: {
+      ...Typography.labelBold,
+      color: colors.arang,
+    },
+    cashInputWrap: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.controlBorder,
+      borderRadius: Radius.input,
+      minHeight: Sizes.primaryButtonHeight,
+      paddingLeft: Spacing.lg,
+      paddingRight: Spacing.xs,
+      gap: Spacing.sm,
+    },
+    currencyPrefix: {
+      ...Typography.sectionTitle,
+      color: colors.abu,
+    },
+    cashInput: {
+      flex: 1,
+      ...Typography.screenTitle,
+      color: colors.arang,
+      fontVariant: ['tabular-nums'],
+      paddingVertical: Spacing.sm,
+    },
+    clearButton: {
+      width: Sizes.touchMin,
+      height: Sizes.touchMin,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    quickGrid: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: Spacing.sm,
+    },
+    quickChip: {
+      minHeight: Sizes.touchMin,
+      paddingHorizontal: Spacing.lg,
+      paddingVertical: Spacing.sm,
+      borderRadius: Radius.chip,
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.controlBorder,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    quickChipActive: {
+      backgroundColor: colors.tinta,
+      borderColor: colors.tinta,
+    },
+    quickChipText: {
+      ...Typography.labelBold,
+      color: colors.arang,
+      fontVariant: ['tabular-nums'],
+    },
+    quickChipTextActive: {
+      color: colors.onSolid,
+    },
+    changePlaceholder: {
+      ...Typography.body,
+      color: colors.abu,
+    },
+    statusRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: Spacing.sm,
+    },
+    insufficientText: {
+      ...Typography.totalLarge,
+      color: colors.batalInk,
+      fontVariant: ['tabular-nums'],
+      flexShrink: 1,
+    },
+    changeAmount: {
+      ...Typography.totalLarge,
+      color: colors.lunasInk,
+      fontVariant: ['tabular-nums'],
+      flexShrink: 1,
+    },
+    errorBanner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.batalInk,
+      borderRadius: Radius.card,
+      padding: Spacing.md,
+      gap: Spacing.sm,
+    },
+    errorBannerText: {
+      ...Typography.label,
+      color: colors.batalInk,
+      flex: 1,
+    },
+    bottomBar: {
+      backgroundColor: colors.putih,
+      borderTopWidth: Sizes.borderWidth,
+      borderTopColor: colors.garis,
+      paddingHorizontal: Spacing.lg,
+      paddingTop: Spacing.md,
+    },
+    confirmButton: {
+      minHeight: Sizes.primaryButtonHeight,
+      borderRadius: Radius.button,
+      backgroundColor: colors.lunas,
+      justifyContent: 'center',
+      alignItems: 'center',
+      paddingHorizontal: Spacing.xl,
+    },
+    confirmButtonPressed: {
+      backgroundColor: colors.lunasPressed,
+    },
+    confirmButtonDisabled: {
+      backgroundColor: colors.kertas,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.garis,
+    },
+    confirmButtonText: {
+      ...Typography.bodyBold,
+      color: colors.onSolid,
+    },
+    confirmButtonTextDisabled: {
+      color: colors.abu,
+    },
+  });

@@ -1,5 +1,25 @@
 import { Platform } from 'react-native';
 
+import {
+  DARK_COLORS,
+  LIGHT_COLORS,
+  type ThemeColors,
+  type ThemeMode,
+  type ThemePreference,
+  getThemeColors,
+  resolveThemeMode,
+} from './palette';
+
+export {
+  DARK_COLORS,
+  LIGHT_COLORS,
+  getThemeColors,
+  resolveThemeMode,
+  type ThemeColors,
+  type ThemeMode,
+  type ThemePreference,
+};
+
 export const PRODUCT_CATEGORIES = [
   'Kopi',
   'Minuman Lain',
@@ -10,23 +30,7 @@ export const PRODUCT_CATEGORIES = [
 
 export type ProductCategory = (typeof PRODUCT_CATEGORIES)[number];
 
-export const Colors = {
-  tinta: '#1B3A5C',
-  tintaPressed: '#142C47',
-  kopi: '#E8A91D',
-  kopiPressed: '#D49914',
-  kopiBorder: '#8C6106',
-  kertas: '#F3F5F6',
-  putih: '#FFFFFF',
-  arang: '#17222D',
-  abu: '#5F6B76',
-  garis: '#D5DBE0',
-  lunas: '#1F7A4D',
-  lunasPressed: '#17613D',
-  batal: '#B3392F',
-  batalPressed: '#8F2D25',
-  scrim: 'rgba(23, 34, 45, 0.45)',
-} as const;
+export const Colors = LIGHT_COLORS;
 
 export const FontFamily = {
   medium: 'PlusJakartaSans_500Medium',
@@ -147,12 +151,30 @@ export const Sizes = {
   hitSlop: 4,
 } as const;
 
-export const Shadow = {
+export interface ThemeShadow {
   floating: {
-    elevation: 4,
-    shadowColor: Colors.arang,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.16,
-    shadowRadius: 6,
-  },
-} as const;
+    elevation: number;
+    shadowColor: string;
+    shadowOffset: { width: number; height: number };
+    shadowOpacity: number;
+    shadowRadius: number;
+  };
+}
+
+export function createShadow(colors: ThemeColors): ThemeShadow {
+  return {
+    floating: {
+      elevation: 4,
+      shadowColor: colors.shadow,
+      shadowOffset: { width: numberOrZero(0), height: numberOrZero(2) },
+      shadowOpacity: 0.24,
+      shadowRadius: 6,
+    },
+  };
+}
+
+function numberOrZero(value: number): number {
+  return value;
+}
+
+export const Shadow = createShadow(LIGHT_COLORS);

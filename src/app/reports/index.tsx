@@ -13,7 +13,14 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { DatePickerModal } from '@/components/DatePickerModal';
-import { Colors, Radius, Sizes, Spacing, Typography } from '@/constants/theme';
+import {
+  Radius,
+  Sizes,
+  Spacing,
+  type ThemeColors,
+  Typography,
+} from '@/constants/theme';
+import { useTheme } from '@/context/ThemeContext';
 import { getDailyReport } from '@/repositories';
 import type { DailyReport } from '@/types/database';
 import {
@@ -31,6 +38,8 @@ export default function ReportsScreen() {
   const db = useSQLiteContext();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
 
   const [todayDate, setTodayDate] = useState<LocalDateParts>(() =>
     getTodayLocalDate()
@@ -102,7 +111,7 @@ export default function ReportsScreen() {
           <Ionicons
             name="arrow-back"
             size={Sizes.iconButton}
-            color={Colors.tinta}
+            color={colors.tintaInk}
           />
         </Pressable>
         <Text style={styles.headerTitle}>Laporan</Text>
@@ -158,7 +167,7 @@ export default function ReportsScreen() {
             <Ionicons
               name="calendar-outline"
               size={Sizes.iconInline}
-              color={isCustomDate ? Colors.putih : Colors.arang}
+              color={isCustomDate ? colors.onSolid : colors.arang}
             />
             <Text
               style={[styles.chipText, isCustomDate && styles.chipTextActive]}
@@ -173,7 +182,7 @@ export default function ReportsScreen() {
 
       {loading ? (
         <View style={styles.centerState}>
-          <ActivityIndicator size="large" color={Colors.tinta} />
+          <ActivityIndicator size="large" color={colors.tintaInk} />
           <Text style={styles.stateText}>Memuat laporan...</Text>
         </View>
       ) : error || !report ? (
@@ -181,7 +190,7 @@ export default function ReportsScreen() {
           <Ionicons
             name="alert-circle-outline"
             size={Sizes.iconLarge}
-            color={Colors.batal}
+            color={colors.batalInk}
           />
           <Text style={styles.stateText}>
             {error ?? 'Gagal memuat laporan penjualan.'}
@@ -327,7 +336,7 @@ export default function ReportsScreen() {
                       <Ionicons
                         name="chevron-forward"
                         size={Sizes.iconInline}
-                        color={Colors.abu}
+                        color={colors.abu}
                       />
                     </View>
                   </Pressable>
@@ -345,7 +354,7 @@ export default function ReportsScreen() {
                 <Ionicons
                   name="checkmark-circle-outline"
                   size={Sizes.iconBadge}
-                  color={Colors.putih}
+                  color={colors.onSolid}
                 />
                 <Text style={styles.paidBadgeText}>Lunas</Text>
               </View>
@@ -398,7 +407,7 @@ export default function ReportsScreen() {
                       <Ionicons
                         name="chevron-forward"
                         size={Sizes.iconInline}
-                        color={Colors.abu}
+                        color={colors.abu}
                       />
                     </View>
                   </Pressable>
@@ -420,278 +429,279 @@ export default function ReportsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: Colors.kertas,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.putih,
-    borderBottomWidth: Sizes.borderWidth,
-    borderBottomColor: Colors.garis,
-    paddingHorizontal: Spacing.sm,
-    paddingRight: Spacing.lg,
-    paddingBottom: Spacing.sm,
-    gap: Spacing.xs,
-  },
-  backButton: {
-    width: Sizes.touchMin,
-    height: Sizes.touchMin,
-    borderRadius: Radius.button,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  pressedSurface: {
-    backgroundColor: Colors.kertas,
-  },
-  headerTitle: {
-    ...Typography.screenTitle,
-    color: Colors.tinta,
-    flex: 1,
-  },
-  headerDate: {
-    ...Typography.labelBold,
-    color: Colors.abu,
-    fontVariant: ['tabular-nums'],
-  },
-  filterBar: {
-    backgroundColor: Colors.putih,
-    borderBottomWidth: Sizes.borderWidth,
-    borderBottomColor: Colors.garis,
-    paddingVertical: Spacing.sm,
-  },
-  chipRow: {
-    paddingHorizontal: Spacing.lg,
-    gap: Spacing.sm,
-  },
-  chip: {
-    minHeight: Sizes.chipMinHeight,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.sm,
-    borderRadius: Radius.chip,
-    backgroundColor: Colors.putih,
-    borderWidth: Sizes.borderWidth,
-    borderColor: Colors.garis,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  customDateChip: {
-    flexDirection: 'row',
-    gap: Spacing.xs,
-  },
-  chipActive: {
-    backgroundColor: Colors.tinta,
-    borderColor: Colors.tinta,
-  },
-  chipText: {
-    ...Typography.labelBold,
-    color: Colors.arang,
-  },
-  chipTextActive: {
-    color: Colors.putih,
-  },
-  centerState: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: Spacing.lg,
-    gap: Spacing.md,
-  },
-  stateText: {
-    ...Typography.body,
-    color: Colors.abu,
-    textAlign: 'center',
-  },
-  retryButton: {
-    minHeight: Sizes.primaryButtonHeight,
-    paddingHorizontal: Spacing.xl,
-    borderRadius: Radius.button,
-    backgroundColor: Colors.tinta,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  retryButtonPressed: {
-    backgroundColor: Colors.tintaPressed,
-  },
-  retryButtonText: {
-    ...Typography.bodyBold,
-    color: Colors.putih,
-  },
-  content: {
-    padding: Spacing.lg,
-    gap: Spacing.lg,
-  },
-  heroCard: {
-    backgroundColor: Colors.putih,
-    borderWidth: Sizes.borderWidth,
-    borderColor: Colors.garis,
-    borderRadius: Radius.card,
-    padding: Spacing.lg,
-    gap: Spacing.xs,
-  },
-  metricLabel: {
-    ...Typography.labelBold,
-    color: Colors.abu,
-  },
-  heroValue: {
-    ...Typography.totalLarge,
-    color: Colors.arang,
-    fontVariant: ['tabular-nums'],
-  },
-  metricsRow: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-  },
-  metricCard: {
-    flex: 1,
-    backgroundColor: Colors.putih,
-    borderWidth: Sizes.borderWidth,
-    borderColor: Colors.garis,
-    borderRadius: Radius.card,
-    padding: Spacing.lg,
-    gap: Spacing.xs,
-  },
-  metricCardUnpaid: {
-    borderColor: Colors.kopiBorder,
-    borderWidth: Sizes.secondaryBorderWidth,
-  },
-  metricCount: {
-    ...Typography.screenTitle,
-    color: Colors.lunas,
-    fontVariant: ['tabular-nums'],
-  },
-  metricUnpaidAmount: {
-    ...Typography.sectionTitle,
-    color: Colors.arang,
-    fontVariant: ['tabular-nums'],
-  },
-  metricSub: {
-    ...Typography.label,
-    color: Colors.abu,
-    fontVariant: ['tabular-nums'],
-  },
-  section: {
-    gap: Spacing.sm,
-  },
-  sectionHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.sm,
-  },
-  sectionTitle: {
-    ...Typography.sectionTitle,
-    color: Colors.arang,
-  },
-  sectionNote: {
-    ...Typography.label,
-    color: Colors.abu,
-  },
-  activeBadge: {
-    backgroundColor: Colors.kopi,
-    borderRadius: Radius.chip,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.xs,
-  },
-  activeBadgeText: {
-    ...Typography.labelBold,
-    color: Colors.arang,
-  },
-  paidBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.lunas,
-    borderRadius: Radius.chip,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.xs,
-    gap: Spacing.xs,
-  },
-  paidBadgeText: {
-    ...Typography.labelBold,
-    color: Colors.putih,
-  },
-  emptyCard: {
-    backgroundColor: Colors.putih,
-    borderWidth: Sizes.borderWidth,
-    borderColor: Colors.garis,
-    borderRadius: Radius.card,
-    padding: Spacing.lg,
-  },
-  emptyText: {
-    ...Typography.body,
-    color: Colors.abu,
-  },
-  cardList: {
-    gap: Spacing.sm,
-  },
-  topProductRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.putih,
-    borderWidth: Sizes.borderWidth,
-    borderColor: Colors.garis,
-    borderRadius: Radius.card,
-    minHeight: Sizes.rowMinHeight,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.md,
-    gap: Spacing.md,
-  },
-  rankText: {
-    ...Typography.bodyBold,
-    color: Colors.tinta,
-    minWidth: Sizes.rankMinWidth,
-    fontVariant: ['tabular-nums'],
-  },
-  unpaidRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: Colors.putih,
-    borderWidth: Sizes.secondaryBorderWidth,
-    borderColor: Colors.kopiBorder,
-    borderRadius: Radius.card,
-    minHeight: Sizes.cardRowMinHeight,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.md,
-    gap: Spacing.md,
-  },
-  paidRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: Colors.putih,
-    borderWidth: Sizes.borderWidth,
-    borderColor: Colors.garis,
-    borderRadius: Radius.card,
-    minHeight: Sizes.cardRowMinHeight,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.md,
-    gap: Spacing.md,
-  },
-  rowMain: {
-    flex: 1,
-    gap: Spacing.xs,
-  },
-  rowTitle: {
-    ...Typography.bodyBold,
-    color: Colors.arang,
-  },
-  rowSub: {
-    ...Typography.label,
-    color: Colors.abu,
-    fontVariant: ['tabular-nums'],
-  },
-  rowRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
-    flexShrink: 0,
-  },
-  rowAmount: {
-    ...Typography.bodyBold,
-    color: Colors.arang,
-    fontVariant: ['tabular-nums'],
-  },
-});
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
+    screen: {
+      flex: 1,
+      backgroundColor: colors.kertas,
+    },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: colors.putih,
+      borderBottomWidth: Sizes.borderWidth,
+      borderBottomColor: colors.garis,
+      paddingHorizontal: Spacing.sm,
+      paddingRight: Spacing.lg,
+      paddingBottom: Spacing.sm,
+      gap: Spacing.xs,
+    },
+    backButton: {
+      width: Sizes.touchMin,
+      height: Sizes.touchMin,
+      borderRadius: Radius.button,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    pressedSurface: {
+      backgroundColor: colors.surfacePressed,
+    },
+    headerTitle: {
+      ...Typography.screenTitle,
+      color: colors.tintaInk,
+      flex: 1,
+    },
+    headerDate: {
+      ...Typography.labelBold,
+      color: colors.abu,
+      fontVariant: ['tabular-nums'],
+    },
+    filterBar: {
+      backgroundColor: colors.putih,
+      borderBottomWidth: Sizes.borderWidth,
+      borderBottomColor: colors.garis,
+      paddingVertical: Spacing.sm,
+    },
+    chipRow: {
+      paddingHorizontal: Spacing.lg,
+      gap: Spacing.sm,
+    },
+    chip: {
+      minHeight: Sizes.chipMinHeight,
+      paddingHorizontal: Spacing.lg,
+      paddingVertical: Spacing.sm,
+      borderRadius: Radius.chip,
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.controlBorder,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    customDateChip: {
+      flexDirection: 'row',
+      gap: Spacing.xs,
+    },
+    chipActive: {
+      backgroundColor: colors.tinta,
+      borderColor: colors.tinta,
+    },
+    chipText: {
+      ...Typography.labelBold,
+      color: colors.arang,
+    },
+    chipTextActive: {
+      color: colors.onSolid,
+    },
+    centerState: {
+      flex: 1,
+      justifyContent: 'center',
+      alignItems: 'center',
+      padding: Spacing.lg,
+      gap: Spacing.md,
+    },
+    stateText: {
+      ...Typography.body,
+      color: colors.abu,
+      textAlign: 'center',
+    },
+    retryButton: {
+      minHeight: Sizes.primaryButtonHeight,
+      paddingHorizontal: Spacing.xl,
+      borderRadius: Radius.button,
+      backgroundColor: colors.tinta,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    retryButtonPressed: {
+      backgroundColor: colors.tintaPressed,
+    },
+    retryButtonText: {
+      ...Typography.bodyBold,
+      color: colors.onSolid,
+    },
+    content: {
+      padding: Spacing.lg,
+      gap: Spacing.lg,
+    },
+    heroCard: {
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.garis,
+      borderRadius: Radius.card,
+      padding: Spacing.lg,
+      gap: Spacing.xs,
+    },
+    metricLabel: {
+      ...Typography.labelBold,
+      color: colors.abu,
+    },
+    heroValue: {
+      ...Typography.totalLarge,
+      color: colors.arang,
+      fontVariant: ['tabular-nums'],
+    },
+    metricsRow: {
+      flexDirection: 'row',
+      gap: Spacing.sm,
+    },
+    metricCard: {
+      flex: 1,
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.garis,
+      borderRadius: Radius.card,
+      padding: Spacing.lg,
+      gap: Spacing.xs,
+    },
+    metricCardUnpaid: {
+      borderColor: colors.kopiBorder,
+      borderWidth: Sizes.secondaryBorderWidth,
+    },
+    metricCount: {
+      ...Typography.screenTitle,
+      color: colors.lunasInk,
+      fontVariant: ['tabular-nums'],
+    },
+    metricUnpaidAmount: {
+      ...Typography.sectionTitle,
+      color: colors.arang,
+      fontVariant: ['tabular-nums'],
+    },
+    metricSub: {
+      ...Typography.label,
+      color: colors.abu,
+      fontVariant: ['tabular-nums'],
+    },
+    section: {
+      gap: Spacing.sm,
+    },
+    sectionHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: Spacing.sm,
+    },
+    sectionTitle: {
+      ...Typography.sectionTitle,
+      color: colors.arang,
+    },
+    sectionNote: {
+      ...Typography.label,
+      color: colors.abu,
+    },
+    activeBadge: {
+      backgroundColor: colors.kopi,
+      borderRadius: Radius.chip,
+      paddingHorizontal: Spacing.md,
+      paddingVertical: Spacing.xs,
+    },
+    activeBadgeText: {
+      ...Typography.labelBold,
+      color: colors.onKopi,
+    },
+    paidBadge: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: colors.lunas,
+      borderRadius: Radius.chip,
+      paddingHorizontal: Spacing.md,
+      paddingVertical: Spacing.xs,
+      gap: Spacing.xs,
+    },
+    paidBadgeText: {
+      ...Typography.labelBold,
+      color: colors.onSolid,
+    },
+    emptyCard: {
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.garis,
+      borderRadius: Radius.card,
+      padding: Spacing.lg,
+    },
+    emptyText: {
+      ...Typography.body,
+      color: colors.abu,
+    },
+    cardList: {
+      gap: Spacing.sm,
+    },
+    topProductRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.garis,
+      borderRadius: Radius.card,
+      minHeight: Sizes.rowMinHeight,
+      paddingHorizontal: Spacing.lg,
+      paddingVertical: Spacing.md,
+      gap: Spacing.md,
+    },
+    rankText: {
+      ...Typography.bodyBold,
+      color: colors.tintaInk,
+      minWidth: Sizes.rankMinWidth,
+      fontVariant: ['tabular-nums'],
+    },
+    unpaidRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.secondaryBorderWidth,
+      borderColor: colors.kopiBorder,
+      borderRadius: Radius.card,
+      minHeight: Sizes.cardRowMinHeight,
+      paddingHorizontal: Spacing.lg,
+      paddingVertical: Spacing.md,
+      gap: Spacing.md,
+    },
+    paidRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.controlBorder,
+      borderRadius: Radius.card,
+      minHeight: Sizes.cardRowMinHeight,
+      paddingHorizontal: Spacing.lg,
+      paddingVertical: Spacing.md,
+      gap: Spacing.md,
+    },
+    rowMain: {
+      flex: 1,
+      gap: Spacing.xs,
+    },
+    rowTitle: {
+      ...Typography.bodyBold,
+      color: colors.arang,
+    },
+    rowSub: {
+      ...Typography.label,
+      color: colors.abu,
+      fontVariant: ['tabular-nums'],
+    },
+    rowRight: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: Spacing.xs,
+      flexShrink: 0,
+    },
+    rowAmount: {
+      ...Typography.bodyBold,
+      color: colors.arang,
+      fontVariant: ['tabular-nums'],
+    },
+  });

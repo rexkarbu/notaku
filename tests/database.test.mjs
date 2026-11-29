@@ -40,6 +40,12 @@ const {
 const { getDailyReport } = await import('../src/repositories/reportRepository.ts');
 const { formatFriendlyError } = await import('../src/utils/feedback.ts');
 const {
+  DARK_COLORS,
+  LIGHT_COLORS,
+  getThemeColors,
+  resolveThemeMode,
+} = await import('../src/constants/palette.ts');
+const {
   createProduct,
   getProductById,
   listProducts,
@@ -564,4 +570,58 @@ test('updateOrderTable assigns table after ordering, switches tables safely, and
   // Closed orders cannot change tables.
   await payOrder(db, unassigned.id, { cashReceived: 10000 });
   await assert.rejects(() => updateOrderTable(db, unassigned.id, 2), /sudah ditutup/);
+});
+
+function contrastRatio(hexA, hexB) {
+  const lum = (hex) => {
+    const clean = hex.replace('#', '');
+    const rgb = [0, 2, 4].map((offset) => parseInt(clean.slice(offset, offset + 2), 16) / 255);
+    const lin = rgb.map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+  };
+  const l1 = lum(hexA);
+  const l2 = lum(hexB);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
+
+test('night mode palette follows DESIGN.md Section 8, preserves white receipt, and meets WCAG AA contrast', () => {
+  assert.equal(resolveThemeMode('system', 'dark'), 'dark');
+  assert.equal(resolveThemeMode('system', 'light'), 'light');
+  assert.equal(resolveThemeMode('system', null), 'light');
+  assert.equal(resolveThemeMode('dark', 'light'), 'dark');
+  assert.equal(resolveThemeMode('light', 'dark'), 'light');
+
+  const light = getThemeColors('light');
+  const dark = getThemeColors('dark');
+  assert.equal(light, LIGHT_COLORS);
+  assert.equal(dark, DARK_COLORS);
+
+  // DESIGN.md Section 8 core dark colors & white receipt invariant.
+  assert.equal(dark.kertas, '#10171E');
+  assert.equal(dark.putih, '#1A242E');
+  assert.equal(dark.arang, '#E8EDF1');
+  assert.equal(dark.kopi, '#E8A91D');
+  assert.equal(dark.onKopi, '#17222D');
+  assert.equal(dark.receiptPaper, '#FFFFFF');
+  assert.equal(dark.receiptInk, '#17222D');
+
+  for (const palette of [light, dark]) {
+    assert.ok(contrastRatio(palette.arang, palette.kertas) >= 4.5);
+    assert.ok(contrastRatio(palette.arang, palette.putih) >= 4.5);
+    assert.ok(contrastRatio(palette.abu, palette.kertas) >= 4.5);
+    assert.ok(contrastRatio(palette.abu, palette.putih) >= 4.5);
+    assert.ok(contrastRatio(palette.tintaInk, palette.putih) >= 4.5);
+    assert.ok(contrastRatio(palette.lunasInk, palette.putih) >= 4.5);
+    assert.ok(contrastRatio(palette.batalInk, palette.putih) >= 4.5);
+    assert.ok(contrastRatio(palette.onSolid, palette.tinta) >= 4.5);
+    assert.ok(contrastRatio(palette.onSolid, palette.lunas) >= 4.5);
+    assert.ok(contrastRatio(palette.onSolid, palette.batal) >= 4.5);
+    assert.ok(contrastRatio(palette.onKopi, palette.kopi) >= 4.5);
+    assert.ok(contrastRatio(palette.receiptInk, palette.receiptPaper) >= 4.5);
+    assert.ok(contrastRatio(palette.receiptMuted, palette.receiptPaper) >= 4.5);
+  }
+
+  // Dark interactive control borders meet WCAG 1.4.11 non-text 3:1 minimum contrast.
+  assert.ok(contrastRatio(dark.controlBorder, dark.putih) >= 3.0);
+  assert.ok(contrastRatio(dark.kopiBorder, dark.putih) >= 3.0);
 });
