@@ -10,6 +10,7 @@ import type {
   OrderStatus,
   OrderWithItems,
   PayOrderInput,
+  PaymentMethod,
   SQLiteParam,
 } from '../types/database';
 import {
@@ -20,11 +21,12 @@ import {
   normalizeNote,
 } from './validation';
 
-interface OrderRow {
+export interface OrderRow {
   id: number;
   table_number: number | null;
   note: string | null;
   status: OrderStatus;
+  payment_method: PaymentMethod | null;
   created_at: string;
   paid_at: string | null;
   total: number;
@@ -50,12 +52,13 @@ interface ActiveOrderSummaryRow {
   created_at: string;
 }
 
-function mapOrder(row: OrderRow): Order {
+export function mapOrder(row: OrderRow): Order {
   return {
     id: row.id,
     tableNumber: row.table_number,
     note: row.note,
     status: row.status,
+    paymentMethod: row.payment_method ?? null,
     createdAt: row.created_at,
     paidAt: row.paid_at,
     total: row.total,
@@ -75,8 +78,8 @@ function mapOrderItem(row: OrderItemRow): OrderItem {
   };
 }
 
-const ORDER_SELECT = `
-  SELECT id, table_number, note, status, created_at, paid_at, total, cash_received, change_amount
+export const ORDER_SELECT = `
+  SELECT id, table_number, note, status, payment_method, created_at, paid_at, total, cash_received, change_amount
   FROM orders
 `;
 
@@ -470,7 +473,10 @@ export async function payOrder(
   input: PayOrderInput
 ): Promise<OrderWithItems> {
   const validOrderId = assertPositiveInteger(orderId, 'ID pesanan');
-  const cashReceived = assertIntegerRupiah(input.cashReceived, 'Uang diterima');
+  const paymentMethod: PaymentMethod = input.paymentMethod ?? 'cash';
+  if (paymentMethod !== 'cash' && paymentMethod !== 'qris') {
+    throw new Error('Metode pembayaran harus Tunai atau QRIS.');
+  }
   const paidAt = input.paidAt ?? new Date().toISOString();
 
   return runTransaction(db, async (tx) => {
@@ -489,16 +495,32 @@ export async function payOrder(
       (sum, item) => sum + item.unitPrice * item.quantity,
       0
     );
-    if (cashReceived < computedTotal) {
-      throw new Error('Uang diterima kurang dari total pesanan.');
+
+    let receivedAmount: number;
+    if (paymentMethod === 'qris') {
+      receivedAmount =
+        input.cashReceived !== undefined
+          ? assertIntegerRupiah(input.cashReceived, 'Nominal QRIS')
+          : computedTotal;
+      if (receivedAmount !== computedTotal) {
+        throw new Error('Nominal QRIS harus sama persis dengan total pesanan.');
+      }
+    } else {
+      if (input.cashReceived === undefined) {
+        throw new Error('Uang diterima harus diisi untuk pembayaran tunai.');
+      }
+      receivedAmount = assertIntegerRupiah(input.cashReceived, 'Uang diterima');
+      if (receivedAmount < computedTotal) {
+        throw new Error('Uang diterima kurang dari total pesanan.');
+      }
     }
 
-    const changeAmount = cashReceived - computedTotal;
+    const changeAmount = receivedAmount - computedTotal;
     await tx.runAsync(
       `UPDATE orders
-       SET status = 'paid', total = ?, paid_at = ?, cash_received = ?, change_amount = ?
+       SET status = 'paid', payment_method = ?, total = ?, paid_at = ?, cash_received = ?, change_amount = ?
        WHERE id = ? AND status = 'active'`,
-      [computedTotal, paidAt, cashReceived, changeAmount, validOrderId]
+      [paymentMethod, computedTotal, paidAt, receivedAmount, changeAmount, validOrderId]
     );
 
     const updated = await fetchOrderWithItems(tx, validOrderId);

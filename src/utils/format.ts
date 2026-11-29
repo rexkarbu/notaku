@@ -1,4 +1,8 @@
-import type { DateRangeFilter, OrderWithItems } from '../types/database';
+import type {
+  DateRangeFilter,
+  OrderWithItems,
+  PaymentMethod,
+} from '../types/database';
 
 export interface LocalDateParts {
   year: number;
@@ -138,6 +142,12 @@ export function formatDateTimeId(isoString: string): string {
   return `${day}/${month}/${year} ${formatTimeHHmm(isoString)}`;
 }
 
+export function formatPaymentMethodLabel(
+  method: PaymentMethod | null | undefined
+): string {
+  return method === 'qris' ? 'QRIS' : 'Tunai';
+}
+
 export function formatReceiptText(
   order: OrderWithItems,
   warkopName: string
@@ -145,6 +155,7 @@ export function formatReceiptText(
   const divider = '--------------------------------';
   const targetLabel =
     order.tableNumber !== null ? `Meja ${order.tableNumber}` : 'Bawa Pulang';
+  const methodLabel = formatPaymentMethodLabel(order.paymentMethod);
   const timestamp = formatDateTimeId(order.paidAt ?? order.createdAt);
 
   const lines: string[] = [
@@ -152,6 +163,7 @@ export function formatReceiptText(
     divider,
     `Tanggal : ${timestamp}`,
     `Pesanan : ${targetLabel}`,
+    `Metode  : ${methodLabel}`,
   ];
 
   if (order.note) {
@@ -168,8 +180,12 @@ export function formatReceiptText(
 
   lines.push(divider);
   lines.push(`Total     : ${formatRupiah(order.total)}`);
-  lines.push(`Tunai     : ${formatRupiah(order.cashReceived ?? 0)}`);
-  lines.push(`Kembalian : ${formatRupiah(order.changeAmount ?? 0)}`);
+  if (order.paymentMethod === 'qris') {
+    lines.push(`Bayar     : ${formatRupiah(order.cashReceived ?? order.total)} (QRIS)`);
+  } else {
+    lines.push(`Tunai     : ${formatRupiah(order.cashReceived ?? 0)}`);
+    lines.push(`Kembalian : ${formatRupiah(order.changeAmount ?? 0)}`);
+  }
   lines.push(divider);
   lines.push('Terima kasih sudah mampir!');
 

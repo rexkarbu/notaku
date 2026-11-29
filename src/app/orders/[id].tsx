@@ -178,6 +178,7 @@ export default function OrderScreen() {
         tableNumber: targetTableRef.current,
         note: latestNoteRef.current.trim() || null,
         status: 'active',
+        paymentMethod: null,
         createdAt: new Date().toISOString(),
         paidAt: null,
         cashReceived: null,

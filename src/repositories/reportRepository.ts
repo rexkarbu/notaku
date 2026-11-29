@@ -3,22 +3,9 @@ import type {
   DailyReport,
   DatabaseExecutor,
   DateRangeFilter,
-  Order,
-  OrderStatus,
   TopSellingProduct,
 } from '../types/database';
-
-interface OrderRow {
-  id: number;
-  table_number: number | null;
-  note: string | null;
-  status: OrderStatus;
-  created_at: string;
-  paid_at: string | null;
-  total: number;
-  cash_received: number | null;
-  change_amount: number | null;
-}
+import { ORDER_SELECT, type OrderRow, mapOrder } from './orderRepository';
 
 interface TopProductRow {
   product_name: string;
@@ -35,28 +22,13 @@ interface ActiveOrderSummaryRow {
   created_at: string;
 }
 
-function mapOrder(row: OrderRow): Order {
-  return {
-    id: row.id,
-    tableNumber: row.table_number,
-    note: row.note,
-    status: row.status,
-    createdAt: row.created_at,
-    paidAt: row.paid_at,
-    total: row.total,
-    cashReceived: row.cash_received,
-    changeAmount: row.change_amount,
-  };
-}
-
 export async function getDailyReport(
   db: DatabaseExecutor,
   range: DateRangeFilter
 ): Promise<DailyReport> {
   const [paidRows, topProductRows, unpaidRows] = await Promise.all([
     db.getAllAsync<OrderRow>(
-      `SELECT id, table_number, note, status, created_at, paid_at, total, cash_received, change_amount
-       FROM orders
+      `${ORDER_SELECT}
        WHERE status = 'paid' AND paid_at >= ? AND paid_at < ?
        ORDER BY paid_at DESC, id DESC`,
       [range.startIso, range.endIso]
@@ -91,7 +63,23 @@ export async function getDailyReport(
   ]);
 
   const paidOrders = paidRows.map(mapOrder);
-  const totalRevenue = paidOrders.reduce((sum, order) => sum + order.total, 0);
+
+  let totalRevenue = 0;
+  let cashRevenue = 0;
+  let cashTransactionCount = 0;
+  let qrisRevenue = 0;
+  let qrisTransactionCount = 0;
+
+  for (const order of paidOrders) {
+    totalRevenue += order.total;
+    if (order.paymentMethod === 'qris') {
+      qrisRevenue += order.total;
+      qrisTransactionCount += 1;
+    } else {
+      cashRevenue += order.total;
+      cashTransactionCount += 1;
+    }
+  }
 
   const topProducts: TopSellingProduct[] = topProductRows.map((row) => ({
     productName: row.product_name,
@@ -112,6 +100,10 @@ export async function getDailyReport(
 
   return {
     totalRevenue,
+    cashRevenue,
+    cashTransactionCount,
+    qrisRevenue,
+    qrisTransactionCount,
     paidTransactionCount: paidOrders.length,
     topProducts,
     paidOrders,

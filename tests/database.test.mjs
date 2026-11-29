@@ -25,10 +25,11 @@ registerHooks({
   },
 });
 
-const { migrateDatabase } = await import('../src/db/migrations.ts');
+const { MIGRATIONS, migrateDatabase } = await import('../src/db/migrations.ts');
 const { seedSampleProducts, SAMPLE_PRODUCTS } = await import('../src/db/seed.ts');
 const {
   formatDateTimeId,
+  formatPaymentMethodLabel,
   formatReceiptText,
   formatRupiah,
   formatThousands,
@@ -129,7 +130,7 @@ test('migrations create schema idempotently and enforce integer rupiah constrain
   await migrateDatabase(db);
 
   const version = await db.getFirstAsync('PRAGMA user_version;');
-  assert.equal(version.user_version, 1);
+  assert.equal(version.user_version, MIGRATIONS.length);
 
   const tables = await db.getAllAsync(
     "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('products', 'orders', 'order_items') ORDER BY name"
@@ -348,6 +349,7 @@ test('seedSampleProducts seeds once across all 5 categories and format helpers p
       tableNumber: 4,
       note: 'Pak Joko',
       status: 'paid',
+      paymentMethod: 'cash',
       createdAt: '2026-11-28T04:00:00.000Z',
       paidAt: '2026-11-28T04:10:00.000Z',
       total: 10000,
@@ -368,9 +370,42 @@ test('seedSampleProducts seeds once across all 5 categories and format helpers p
   );
   assert.equal(receipt.includes('Warkop Mas Adi'), true);
   assert.equal(receipt.includes('Meja 4'), true);
+  assert.equal(receipt.includes('Metode  : Tunai'), true);
   assert.equal(receipt.includes('Kopi Tubruk'), true);
   assert.equal(receipt.includes('Rp 10.000'), true);
   assert.equal(receipt.includes('Rp 20.000'), true);
+
+  const qrisReceipt = formatReceiptText(
+    {
+      id: 10,
+      tableNumber: null,
+      note: null,
+      status: 'paid',
+      paymentMethod: 'qris',
+      createdAt: '2026-11-28T04:00:00.000Z',
+      paidAt: '2026-11-28T04:12:00.000Z',
+      total: 10000,
+      cashReceived: 10000,
+      changeAmount: 0,
+      items: [
+        {
+          id: 2,
+          orderId: 10,
+          productId: 1,
+          productName: 'Kopi Tubruk',
+          unitPrice: 5000,
+          quantity: 2,
+        },
+      ],
+    },
+    'Warkop Mas Adi'
+  );
+  assert.equal(formatPaymentMethodLabel('qris'), 'QRIS');
+  assert.equal(formatPaymentMethodLabel('cash'), 'Tunai');
+  assert.equal(formatPaymentMethodLabel(null), 'Tunai');
+  assert.equal(qrisReceipt.includes('Metode  : QRIS'), true);
+  assert.equal(qrisReceipt.includes('Bayar     : Rp 10.000 (QRIS)'), true);
+  assert.equal(qrisReceipt.includes('Kembalian'), false);
 });
 
 test('daily report counts only paid orders in local day range, ranks top products by qty, and separates active unpaid', async () => {
@@ -624,4 +659,59 @@ test('night mode palette follows DESIGN.md Section 8, preserves white receipt, a
   // Dark interactive control borders meet WCAG 1.4.11 non-text 3:1 minimum contrast.
   assert.ok(contrastRatio(dark.controlBorder, dark.putih) >= 3.0);
   assert.ok(contrastRatio(dark.kopiBorder, dark.putih) >= 3.0);
+});
+
+test('payOrder supports QRIS vs Tunai, migrates v1 paid orders to cash, and splits report totals accurately', async () => {
+  const db = createTestDb();
+
+  // Simulate an existing v1 database before payment_method column existed.
+  await MIGRATIONS[0].up(db);
+  await db.execAsync('PRAGMA user_version = 1;');
+
+  const kopi = await createProduct(db, { name: 'Kopi Hitam', price: 4000, category: 'Kopi' });
+  const mie = await createProduct(db, { name: 'Indomie', price: 8000, category: 'Makanan' });
+
+  const today = { year: 2026, month: 11, day: 29 };
+  const range = getLocalDayUtcRange(today);
+  const t1 = new Date(2026, 10, 29, 9, 10, 0, 0).toISOString();
+  const t2 = new Date(2026, 10, 29, 9, 25, 0, 0).toISOString();
+
+  // Seed a v1-style paid order (no payment_method column yet).
+  await db.runAsync(
+    `INSERT INTO orders (table_number, note, status, created_at, paid_at, total, cash_received, change_amount)
+     VALUES (1, 'Order v1', 'paid', ?, ?, 8000, 10000, 2000)`,
+    [t1, t1]
+  );
+
+  // Run v2 migration on the existing v1 database.
+  await migrateDatabase(db);
+  const versionRow = await db.getFirstAsync('PRAGMA user_version;');
+  assert.equal(versionRow.user_version, 2);
+
+  // Legacy v1 paid order must be backfilled as 'cash'.
+  const legacyOrder = await getOrderById(db, 1);
+  assert.equal(legacyOrder.paymentMethod, 'cash');
+
+  // Create and pay an order with QRIS (auto exact total, changeAmount = 0).
+  const qrisOrder = await createOrder(db, { tableNumber: 5, note: 'Bu Sari', createdAt: t2 });
+  await addOrderItem(db, qrisOrder.id, kopi.id, 2); // 8.000
+  await addOrderItem(db, qrisOrder.id, mie.id, 1);  // +8.000 = 16.000
+  await assert.rejects(
+    () => payOrder(db, qrisOrder.id, { paymentMethod: 'qris', cashReceived: 20000 }),
+    /sama persis/
+  );
+  const paidQris = await payOrder(db, qrisOrder.id, { paymentMethod: 'qris', paidAt: t2 });
+  assert.equal(paidQris.status, 'paid');
+  assert.equal(paidQris.paymentMethod, 'qris');
+  assert.equal(paidQris.cashReceived, 16000);
+  assert.equal(paidQris.changeAmount, 0);
+
+  // Daily report separates drawer cash (8.000 / 1 tx) vs QRIS (16.000 / 1 tx).
+  const report = await getDailyReport(db, range);
+  assert.equal(report.totalRevenue, 24000);
+  assert.equal(report.paidTransactionCount, 2);
+  assert.equal(report.cashRevenue, 8000);
+  assert.equal(report.cashTransactionCount, 1);
+  assert.equal(report.qrisRevenue, 16000);
+  assert.equal(report.qrisTransactionCount, 1);
 });

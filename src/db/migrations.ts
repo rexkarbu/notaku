@@ -82,6 +82,21 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    version: 2,
+    up: async (db) => {
+      await db.execAsync(`
+        ALTER TABLE orders
+          ADD COLUMN payment_method TEXT CHECK (
+            payment_method IS NULL OR payment_method IN ('cash', 'qris')
+          );
+
+        UPDATE orders
+          SET payment_method = 'cash'
+          WHERE status = 'paid' AND payment_method IS NULL;
+      `);
+    },
+  },
 ];
 
 export async function runTransaction<T>(

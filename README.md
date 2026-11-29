@@ -1,14 +1,14 @@
 # NotaKu
 
-Aplikasi kasir Android offline-first untuk satu warkop (18 meja, pembayaran tunai). Dibangun dengan React Native, Expo (SDK 58), TypeScript, Expo Router, dan `expo-sqlite`.
+Aplikasi kasir Android offline-first untuk satu warkop (18 meja, Tunai dan QRIS). Dibangun dengan React Native, Expo (SDK 58), TypeScript, Expo Router, dan `expo-sqlite`.
 
 ## Fitur Utama
 
 - **Denah 18 Meja, Pesanan Baru, dan Tanpa Meja / Bawa Pulang:** Grid 3x6 untuk Meja 1 sampai 18 ditambah tombol **Pesanan Baru** untuk mencatat pesanan sebelum pelanggan menentukan meja, serta daftar **Tanpa Meja / Bawa Pulang**. Meja atau pesanan kosong yang batal dipesan tidak meninggalkan transaksi `Rp 0`.
 - **Pemesanan Cepat & Pindah Meja:** Tambah item dari katalog dengan sekali tap disertai umpan balik haptic ringan, ubah jumlah dengan stepper, pilih atau pindahkan meja kapan saja selama pesanan masih aktif, tambah catatan pelanggan, dan batalkan pesanan dengan dialog konfirmasi. Perubahan disimpan langsung ke SQLite agar aman jika aplikasi tertutup paksa.
-- **Pembayaran Tunai dan Struk:** Input nominal uang diterima dengan tombol nominal cepat (`Uang Pas`, `10rb`, `20rb`, `50rb`, `100rb`), perhitungan kembalian otomatis, nama warkop yang dapat diatur, serta opsi bagikan struk sebagai gambar PNG atau teks melalui share sheet Android.
+- **Pembayaran Tunai / QRIS dan Struk:** Pilihan **Tunai** (nominal cepat `Uang Pas`, `10rb`, `20rb`, `50rb`, `100rb` dan hitung kembalian otomatis) atau **QRIS** (nominal pas sekali tap). Struk menampilkan metode pembayaran, nama warkop yang dapat diatur, dan bisa dibagikan sebagai gambar PNG atau teks melalui share sheet Android.
 - **Katalog Produk:** Tambah, ubah, dan hapus produk (harga disimpan sebagai integer rupiah), pencarian produk, filter kategori (`Kopi`, `Minuman Lain`, `Makanan`, `Rokok`, `Lainnya`), status tersedia/habis, serta seed 12 produk contoh saat inisialisasi awal.
-- **Laporan Harian:** Filter tanggal berdasarkan zona waktu perangkat (`Hari ini`, `Kemarin`, atau pilih tanggal), total penjualan hanya dari pesanan berstatus `paid`, daftar produk terlaris berdasarkan jumlah terjual, daftar terpisah pesanan `active` yang belum dibayar, dan pratinjau ulang struk transaksi lunas.
+- **Laporan Harian:** Filter tanggal berdasarkan zona waktu perangkat (`Hari ini`, `Kemarin`, atau pilih tanggal), total penjualan hanya dari pesanan berstatus `paid`, rincian terpisah **Tunai (laci)** vs **QRIS (rekening)**, daftar produk terlaris berdasarkan jumlah terjual, daftar terpisah pesanan `active` yang belum dibayar, dan pratinjau ulang struk transaksi lunas.
 - **Mode Malam (Tema Gelap):** Mengikuti tema sistem perangkat atau diubah manual sekali tap lewat tombol di header layar utama (tersimpan persisten) menggunakan palet gelap sesuai `docs/DESIGN.md` dengan kartu struk tetap putih.
 
 ## Struktur Folder
@@ -29,7 +29,7 @@ Notaku/
 │   │   ├── index.tsx         # Layar utama: denah 18 meja & Bawa Pulang
 │   │   ├── orders/
 │   │   │   ├── [id].tsx      # Layar pesanan & rincian item
-│   │   │   ├── pay.tsx       # Layar pembayaran tunai
+│   │   │   ├── pay.tsx       # Layar pembayaran Tunai & QRIS
 │   │   │   ├── receipt.tsx   # Layar struk & bagikan gambar/teks
 │   │   │   └── takeaway.tsx  # Daftar pesanan Bawa Pulang aktif
 │   │   ├── products/
@@ -71,7 +71,7 @@ npx expo start --tunnel
 ## Pemeriksaan dan Unit Test
 
 ```bash
-npm test          # Menjalankan 11 unit test (schema, transaksi, pindah meja, laporan, format, tema gelap)
+npm test          # Menjalankan 12 unit test (schema, migrasi, Tunai/QRIS, pindah meja, laporan, format, tema gelap)
 npm run typecheck # Pemeriksaan tipe TypeScript (tsc --noEmit)
 npm run doctor    # Validasi konfigurasi Expo SDK 58 (expo-doctor)
 ```

@@ -23,6 +23,8 @@ export interface DatabaseSession extends DatabaseExecutor {
 
 export type OrderStatus = 'active' | 'paid' | 'cancelled';
 
+export type PaymentMethod = 'cash' | 'qris';
+
 export interface Product {
   id: number;
   name: string;
@@ -56,6 +58,7 @@ export interface Order {
   tableNumber: number | null;
   note: string | null;
   status: OrderStatus;
+  paymentMethod: PaymentMethod | null;
   createdAt: string;
   paidAt: string | null;
   total: number;
@@ -101,7 +104,8 @@ export interface OrderFilter {
 }
 
 export interface PayOrderInput {
-  cashReceived: number;
+  cashReceived?: number;
+  paymentMethod?: PaymentMethod;
   paidAt?: string;
 }
 
@@ -118,6 +122,10 @@ export interface TopSellingProduct {
 
 export interface DailyReport {
   totalRevenue: number;
+  cashRevenue: number;
+  cashTransactionCount: number;
+  qrisRevenue: number;
+  qrisTransactionCount: number;
   paidTransactionCount: number;
   topProducts: TopSellingProduct[];
   paidOrders: Order[];

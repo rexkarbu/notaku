@@ -26,6 +26,7 @@ import type { DailyReport } from '@/types/database';
 import {
   type LocalDateParts,
   formatLocalDateShort,
+  formatPaymentMethodLabel,
   formatRupiah,
   formatTimeHHmm,
   getLocalDayUtcRange,
@@ -226,6 +227,42 @@ export default function ReportsScreen() {
 
           <View style={styles.metricsRow}>
             <View style={styles.metricCard}>
+              <View style={styles.methodHeaderRow}>
+                <Ionicons
+                  name="cash-outline"
+                  size={Sizes.iconInline}
+                  color={colors.lunasInk}
+                />
+                <Text style={styles.metricLabel}>Tunai (laci)</Text>
+              </View>
+              <Text style={styles.metricCashAmount}>
+                {formatRupiah(report.cashRevenue)}
+              </Text>
+              <Text style={styles.metricSub}>
+                {report.cashTransactionCount} transaksi
+              </Text>
+            </View>
+
+            <View style={styles.metricCard}>
+              <View style={styles.methodHeaderRow}>
+                <Ionicons
+                  name="qr-code-outline"
+                  size={Sizes.iconInline}
+                  color={colors.tintaInk}
+                />
+                <Text style={styles.metricLabel}>QRIS (rekening)</Text>
+              </View>
+              <Text style={styles.metricQrisAmount}>
+                {formatRupiah(report.qrisRevenue)}
+              </Text>
+              <Text style={styles.metricSub}>
+                {report.qrisTransactionCount} transaksi
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.metricsRow}>
+            <View style={styles.metricCard}>
               <Text style={styles.metricLabel}>Transaksi lunas</Text>
               <Text style={styles.metricCount}>
                 {report.paidTransactionCount}
@@ -386,7 +423,7 @@ export default function ReportsScreen() {
                       order.tableNumber !== null
                         ? `Meja ${order.tableNumber}`
                         : `Bawa Pulang ${order.id}`
-                    }, ${formatRupiah(order.total)}`}
+                    }, ${formatPaymentMethodLabel(order.paymentMethod)}, ${formatRupiah(order.total)}`}
                   >
                     <View style={styles.rowMain}>
                       <Text style={styles.rowTitle}>
@@ -395,7 +432,8 @@ export default function ReportsScreen() {
                           : `Bawa Pulang #${order.id}`}
                       </Text>
                       <Text style={styles.rowSub}>
-                        {formatTimeHHmm(order.paidAt ?? order.createdAt)}
+                        {formatTimeHHmm(order.paidAt ?? order.createdAt)} ·{' '}
+                        {formatPaymentMethodLabel(order.paymentMethod)}
                         {order.note ? ` · ${order.note}` : ''}
                       </Text>
                     </View>
@@ -570,6 +608,21 @@ const createStyles = (colors: ThemeColors) =>
     metricCount: {
       ...Typography.screenTitle,
       color: colors.lunasInk,
+      fontVariant: ['tabular-nums'],
+    },
+    methodHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: Spacing.xs,
+    },
+    metricCashAmount: {
+      ...Typography.sectionTitle,
+      color: colors.lunasInk,
+      fontVariant: ['tabular-nums'],
+    },
+    metricQrisAmount: {
+      ...Typography.sectionTitle,
+      color: colors.tintaInk,
       fontVariant: ['tabular-nums'],
     },
     metricUnpaidAmount: {

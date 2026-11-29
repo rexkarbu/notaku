@@ -32,6 +32,7 @@ import type { OrderWithItems } from '@/types/database';
 import { formatFriendlyError, setFlashMessage } from '@/utils/feedback';
 import {
   formatDateTimeId,
+  formatPaymentMethodLabel,
   formatReceiptText,
   formatRupiah,
 } from '@/utils/format';
@@ -293,6 +294,9 @@ export default function ReceiptScreen() {
           <Text style={styles.receiptStoreName}>{warkopName}</Text>
           <Text style={styles.receiptMeta}>{paidDateLabel}</Text>
           <Text style={styles.receiptMeta}>{targetLabel}</Text>
+          <Text style={styles.receiptMeta}>
+            Metode: {formatPaymentMethodLabel(order.paymentMethod)}
+          </Text>
           {order.note ? (
             <Text style={styles.receiptMeta}>Catatan: {order.note}</Text>
           ) : null}
@@ -324,18 +328,29 @@ export default function ReceiptScreen() {
                 {formatRupiah(order.total)}
               </Text>
             </View>
-            <View style={styles.receiptLine}>
-              <Text style={styles.receiptMeta}>Tunai</Text>
-              <Text style={styles.receiptAmount}>
-                {formatRupiah(order.cashReceived ?? 0)}
-              </Text>
-            </View>
-            <View style={styles.receiptLine}>
-              <Text style={styles.receiptTotalLabel}>Kembalian</Text>
-              <Text style={styles.receiptTotalValue}>
-                {formatRupiah(order.changeAmount ?? 0)}
-              </Text>
-            </View>
+            {order.paymentMethod === 'qris' ? (
+              <View style={styles.receiptLine}>
+                <Text style={styles.receiptMeta}>Bayar (QRIS)</Text>
+                <Text style={styles.receiptAmount}>
+                  {formatRupiah(order.cashReceived ?? order.total)}
+                </Text>
+              </View>
+            ) : (
+              <>
+                <View style={styles.receiptLine}>
+                  <Text style={styles.receiptMeta}>Tunai</Text>
+                  <Text style={styles.receiptAmount}>
+                    {formatRupiah(order.cashReceived ?? 0)}
+                  </Text>
+                </View>
+                <View style={styles.receiptLine}>
+                  <Text style={styles.receiptTotalLabel}>Kembalian</Text>
+                  <Text style={styles.receiptTotalValue}>
+                    {formatRupiah(order.changeAmount ?? 0)}
+                  </Text>
+                </View>
+              </>
+            )}
           </View>
 
           <Text style={styles.receiptDivider}>{RECEIPT_DIVIDER}</Text>

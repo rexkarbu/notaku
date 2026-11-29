@@ -24,7 +24,7 @@ import {
 } from '@/constants/theme';
 import { useTheme } from '@/context/ThemeContext';
 import { getOrderById, payOrder } from '@/repositories';
-import type { OrderWithItems } from '@/types/database';
+import type { OrderWithItems, PaymentMethod } from '@/types/database';
 import { formatFriendlyError } from '@/utils/feedback';
 import {
   formatRupiah,
@@ -51,6 +51,7 @@ export default function PayOrderScreen() {
   const [order, setOrder] = useState<OrderWithItems | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
   const [cashText, setCashText] = useState('');
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -101,23 +102,38 @@ export default function PayOrderScreen() {
     setCashText(formatThousands(amount));
   };
 
+  const handleSelectMethod = (nextMethod: PaymentMethod) => {
+    setSubmitError(null);
+    setPaymentMethod(nextMethod);
+  };
+
   const canConfirm =
     order !== null &&
     order.status === 'active' &&
     order.items.length > 0 &&
-    cashReceived !== null &&
-    cashReceived >= order.total &&
-    !submitting;
+    !submitting &&
+    (paymentMethod === 'qris' ||
+      (cashReceived !== null && cashReceived >= order.total));
 
   const handleConfirmPayment = async () => {
-    if (!canConfirm || order === null || cashReceived === null) {
+    if (!canConfirm || order === null) {
+      return;
+    }
+
+    if (paymentMethod === 'cash' && cashReceived === null) {
       return;
     }
 
     setSubmitting(true);
     setSubmitError(null);
     try {
-      const paidOrder = await payOrder(db, order.id, { cashReceived });
+      const paidOrder =
+        paymentMethod === 'qris'
+          ? await payOrder(db, order.id, { paymentMethod: 'qris' })
+          : await payOrder(db, order.id, {
+              paymentMethod: 'cash',
+              cashReceived: cashReceived ?? order.total,
+            });
       void triggerLightHaptic();
       router.replace({
         pathname: '/orders/receipt',
@@ -254,128 +270,206 @@ export default function PayOrderScreen() {
           </View>
 
           <View style={styles.fieldGroup}>
-            <Text style={styles.fieldLabel}>Uang diterima</Text>
-            <View style={styles.cashInputWrap}>
-              <Text style={styles.currencyPrefix}>Rp</Text>
-              <TextInput
-                style={styles.cashInput}
-                value={cashText}
-                onChangeText={handleCashChange}
-                placeholder="0"
-                placeholderTextColor={colors.abu}
-                keyboardType="number-pad"
-                maxLength={12}
-                editable={!submitting}
-                accessibilityLabel="Nominal uang diterima dalam rupiah"
-              />
-              {cashText.length > 0 && (
-                <Pressable
-                  style={styles.clearButton}
-                  onPress={() => handleCashChange('')}
-                  disabled={submitting}
-                  accessibilityRole="button"
-                  accessibilityLabel="Hapus nominal uang diterima"
-                >
-                  <Ionicons
-                    name="close"
-                    size={Sizes.iconInline}
-                    color={colors.abu}
-                  />
-                </Pressable>
-              )}
-            </View>
-
-            <View style={styles.quickGrid}>
+            <Text style={styles.fieldLabel}>Metode pembayaran</Text>
+            <View style={styles.methodRow}>
               <Pressable
                 style={[
-                  styles.quickChip,
-                  cashReceived === order.total && styles.quickChipActive,
+                  styles.methodButton,
+                  paymentMethod === 'cash' && styles.methodButtonActive,
                 ]}
-                onPress={() => applyQuickAmount(order.total)}
+                onPress={() => handleSelectMethod('cash')}
                 disabled={submitting}
-                hitSlop={Sizes.hitSlop}
                 accessibilityRole="button"
-                accessibilityLabel={`Uang Pas ${formatRupiah(order.total)}`}
+                accessibilityState={{ selected: paymentMethod === 'cash' }}
+                accessibilityLabel="Bayar dengan Tunai"
               >
+                <Ionicons
+                  name="cash-outline"
+                  size={Sizes.iconInline}
+                  color={paymentMethod === 'cash' ? colors.onSolid : colors.arang}
+                />
                 <Text
                   style={[
-                    styles.quickChipText,
-                    cashReceived === order.total && styles.quickChipTextActive,
+                    styles.methodText,
+                    paymentMethod === 'cash' && styles.methodTextActive,
                   ]}
                 >
-                  Uang Pas
+                  Tunai
                 </Text>
               </Pressable>
 
-              {QUICK_AMOUNTS.map((amount) => {
-                const active = cashReceived === amount && amount !== order.total;
-                const shortLabel = `${amount / 1000}rb`;
-                return (
+              <Pressable
+                style={[
+                  styles.methodButton,
+                  paymentMethod === 'qris' && styles.methodButtonActive,
+                ]}
+                onPress={() => handleSelectMethod('qris')}
+                disabled={submitting}
+                accessibilityRole="button"
+                accessibilityState={{ selected: paymentMethod === 'qris' }}
+                accessibilityLabel="Bayar dengan QRIS"
+              >
+                <Ionicons
+                  name="qr-code-outline"
+                  size={Sizes.iconInline}
+                  color={paymentMethod === 'qris' ? colors.onSolid : colors.arang}
+                />
+                <Text
+                  style={[
+                    styles.methodText,
+                    paymentMethod === 'qris' && styles.methodTextActive,
+                  ]}
+                >
+                  QRIS
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+
+          {paymentMethod === 'cash' ? (
+            <>
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>Uang diterima</Text>
+                <View style={styles.cashInputWrap}>
+                  <Text style={styles.currencyPrefix}>Rp</Text>
+                  <TextInput
+                    style={styles.cashInput}
+                    value={cashText}
+                    onChangeText={handleCashChange}
+                    placeholder="0"
+                    placeholderTextColor={colors.abu}
+                    keyboardType="number-pad"
+                    maxLength={12}
+                    editable={!submitting}
+                    accessibilityLabel="Nominal uang diterima dalam rupiah"
+                  />
+                  {cashText.length > 0 && (
+                    <Pressable
+                      style={styles.clearButton}
+                      onPress={() => handleCashChange('')}
+                      disabled={submitting}
+                      accessibilityRole="button"
+                      accessibilityLabel="Hapus nominal uang diterima"
+                    >
+                      <Ionicons
+                        name="close"
+                        size={Sizes.iconInline}
+                        color={colors.abu}
+                      />
+                    </Pressable>
+                  )}
+                </View>
+
+                <View style={styles.quickGrid}>
                   <Pressable
-                    key={amount}
                     style={[
                       styles.quickChip,
-                      active && styles.quickChipActive,
+                      cashReceived === order.total && styles.quickChipActive,
                     ]}
-                    onPress={() => applyQuickAmount(amount)}
+                    onPress={() => applyQuickAmount(order.total)}
                     disabled={submitting}
                     hitSlop={Sizes.hitSlop}
                     accessibilityRole="button"
-                    accessibilityLabel={`Nominal ${formatRupiah(amount)}`}
+                    accessibilityLabel={`Uang Pas ${formatRupiah(order.total)}`}
                   >
                     <Text
                       style={[
                         styles.quickChipText,
-                        active && styles.quickChipTextActive,
+                        cashReceived === order.total && styles.quickChipTextActive,
                       ]}
                     >
-                      {shortLabel}
+                      Uang Pas
                     </Text>
                   </Pressable>
-                );
-              })}
-            </View>
-          </View>
 
-          <View
-            style={[
-              styles.card,
-              isInsufficient && styles.cardInsufficient,
-              isSufficient && styles.cardSufficient,
-            ]}
-          >
-            <Text style={styles.sectionLabel}>
-              {isInsufficient ? 'Status pembayaran' : 'Kembalian'}
-            </Text>
-
-            {cashReceived === null ? (
-              <Text style={styles.changePlaceholder}>
-                Masukkan atau pilih nominal uang diterima.
-              </Text>
-            ) : isInsufficient ? (
-              <View style={styles.statusRow}>
-                <Ionicons
-                  name="alert-circle-outline"
-                  size={Sizes.iconButton}
-                  color={colors.batalInk}
-                />
-                <Text style={styles.insufficientText}>
-                  Uang kurang {formatRupiah(difference)}
-                </Text>
+                  {QUICK_AMOUNTS.map((amount) => {
+                    const active = cashReceived === amount && amount !== order.total;
+                    const shortLabel = `${amount / 1000}rb`;
+                    return (
+                      <Pressable
+                        key={amount}
+                        style={[
+                          styles.quickChip,
+                          active && styles.quickChipActive,
+                        ]}
+                        onPress={() => applyQuickAmount(amount)}
+                        disabled={submitting}
+                        hitSlop={Sizes.hitSlop}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Nominal ${formatRupiah(amount)}`}
+                      >
+                        <Text
+                          style={[
+                            styles.quickChipText,
+                            active && styles.quickChipTextActive,
+                          ]}
+                        >
+                          {shortLabel}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
               </View>
-            ) : (
+
+              <View
+                style={[
+                  styles.card,
+                  isInsufficient && styles.cardInsufficient,
+                  isSufficient && styles.cardSufficient,
+                ]}
+              >
+                <Text style={styles.sectionLabel}>
+                  {isInsufficient ? 'Status pembayaran' : 'Kembalian'}
+                </Text>
+
+                {cashReceived === null ? (
+                  <Text style={styles.changePlaceholder}>
+                    Masukkan atau pilih nominal uang diterima.
+                  </Text>
+                ) : isInsufficient ? (
+                  <View style={styles.statusRow}>
+                    <Ionicons
+                      name="alert-circle-outline"
+                      size={Sizes.iconButton}
+                      color={colors.batalInk}
+                    />
+                    <Text style={styles.insufficientText}>
+                      Uang kurang {formatRupiah(difference)}
+                    </Text>
+                  </View>
+                ) : (
+                  <View style={styles.statusRow}>
+                    <Ionicons
+                      name="checkmark-circle-outline"
+                      size={Sizes.iconButton}
+                      color={colors.lunasInk}
+                    />
+                    <Text style={styles.changeAmount}>
+                      {formatRupiah(difference)}
+                    </Text>
+                  </View>
+                )}
+              </View>
+            </>
+          ) : (
+            <View style={[styles.card, styles.cardSufficient]}>
+              <Text style={styles.sectionLabel}>Pembayaran QRIS</Text>
               <View style={styles.statusRow}>
                 <Ionicons
-                  name="checkmark-circle-outline"
+                  name="qr-code-outline"
                   size={Sizes.iconButton}
                   color={colors.lunasInk}
                 />
                 <Text style={styles.changeAmount}>
-                  {formatRupiah(difference)}
+                  {formatRupiah(order.total)}
                 </Text>
               </View>
-            )}
-          </View>
+              <Text style={styles.changePlaceholder}>
+                Pastikan pembayaran QRIS pelanggan sudah berhasil sebelum konfirmasi.
+              </Text>
+            </View>
+          )}
 
           {submitError && (
             <View style={styles.errorBanner}>
@@ -521,6 +615,34 @@ const createStyles = (colors: ThemeColors) =>
     fieldLabel: {
       ...Typography.labelBold,
       color: colors.arang,
+    },
+    methodRow: {
+      flexDirection: 'row',
+      gap: Spacing.sm,
+    },
+    methodButton: {
+      flex: 1,
+      flexDirection: 'row',
+      minHeight: Sizes.touchMin,
+      borderRadius: Radius.button,
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.controlBorder,
+      justifyContent: 'center',
+      alignItems: 'center',
+      paddingHorizontal: Spacing.md,
+      gap: Spacing.sm,
+    },
+    methodButtonActive: {
+      backgroundColor: colors.tinta,
+      borderColor: colors.tinta,
+    },
+    methodText: {
+      ...Typography.bodyBold,
+      color: colors.arang,
+    },
+    methodTextActive: {
+      color: colors.onSolid,
     },
     cashInputWrap: {
       flexDirection: 'row',
