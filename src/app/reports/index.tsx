@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -22,17 +22,28 @@ import {
 } from '@/constants/theme';
 import { useTheme } from '@/context/ThemeContext';
 import { getDailyReport } from '@/repositories';
-import type { DailyReport } from '@/types/database';
+import type {
+  DailyReport,
+  DailyRevenueBucket,
+  ReportPeriodMode,
+} from '@/types/database';
+import { consumeFlashMessage } from '@/utils/feedback';
 import {
   type LocalDateParts,
+  formatDateRangeShort,
   formatLocalDateShort,
+  formatLocalDateWithWeekday,
+  formatMonthYearId,
   formatPaymentMethodLabel,
   formatRupiah,
   formatTimeHHmm,
+  getLastNDaysLocalRange,
   getLocalDayUtcRange,
+  getLocalMonthUtcRange,
   getTodayLocalDate,
   isSameLocalDate,
   shiftLocalDate,
+  toLocalDateKey,
 } from '@/utils/format';
 
 export default function ReportsScreen() {
@@ -45,14 +56,23 @@ export default function ReportsScreen() {
   const [todayDate, setTodayDate] = useState<LocalDateParts>(() =>
     getTodayLocalDate()
   );
+  const [periodMode, setPeriodMode] = useState<ReportPeriodMode>('daily');
   const [selectedDate, setSelectedDate] = useState<LocalDateParts>(() =>
     getTodayLocalDate()
   );
+  const [selectedMonth, setSelectedMonth] = useState<{
+    year: number;
+    month: number;
+  }>(() => {
+    const today = getTodayLocalDate();
+    return { year: today.year, month: today.month };
+  });
   const [datePickerOpen, setDatePickerOpen] = useState(false);
 
   const [report, setReport] = useState<DailyReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [flashMessage, setFlashMessageState] = useState<string | null>(null);
 
   const yesterdayDate = useMemo(
     () => shiftLocalDate(todayDate, -1),
@@ -63,31 +83,153 @@ export default function ReportsScreen() {
   const isYesterday = isSameLocalDate(selectedDate, yesterdayDate);
   const isCustomDate = !isToday && !isYesterday;
 
+  const weeklyRangeInfo = useMemo(
+    () => getLastNDaysLocalRange(todayDate, 7),
+    [todayDate]
+  );
+  const monthlyRangeInfo = useMemo(
+    () => getLocalMonthUtcRange(selectedMonth.year, selectedMonth.month),
+    [selectedMonth.year, selectedMonth.month]
+  );
+
+  const canGoNextMonth =
+    selectedMonth.year < todayDate.year ||
+    (selectedMonth.year === todayDate.year &&
+      selectedMonth.month < todayDate.month);
+
+  const activeRange = useMemo(() => {
+    if (periodMode === 'weekly') {
+      return weeklyRangeInfo.range;
+    }
+    if (periodMode === 'monthly') {
+      return monthlyRangeInfo.range;
+    }
+    return getLocalDayUtcRange(selectedDate);
+  }, [monthlyRangeInfo.range, periodMode, selectedDate, weeklyRangeInfo.range]);
+
+  const headerPeriodLabel = useMemo(() => {
+    if (periodMode === 'weekly') {
+      return formatDateRangeShort(
+        weeklyRangeInfo.startDate,
+        weeklyRangeInfo.endDate
+      );
+    }
+    if (periodMode === 'monthly') {
+      return formatMonthYearId(selectedMonth.year, selectedMonth.month);
+    }
+    return formatLocalDateShort(selectedDate);
+  }, [
+    periodMode,
+    selectedDate,
+    selectedMonth.month,
+    selectedMonth.year,
+    weeklyRangeInfo.endDate,
+    weeklyRangeInfo.startDate,
+  ]);
+
   const loadReport = useCallback(async () => {
     setError(null);
     try {
-      const range = getLocalDayUtcRange(selectedDate);
-      const data = await getDailyReport(db, range);
+      const data = await getDailyReport(db, activeRange);
       setReport(data);
     } catch {
       setError('Gagal memuat laporan penjualan. Coba lagi.');
     } finally {
       setLoading(false);
     }
-  }, [db, selectedDate]);
+  }, [activeRange, db]);
 
   useFocusEffect(
     useCallback(() => {
+      const pending = consumeFlashMessage();
+      if (pending) {
+        setFlashMessageState(pending);
+      }
       const currentToday = getTodayLocalDate();
       setTodayDate(currentToday);
       void loadReport();
     }, [loadReport])
   );
 
+  useEffect(() => {
+    if (!flashMessage) {
+      return;
+    }
+    const timer = setTimeout(() => setFlashMessageState(null), 2500);
+    return () => clearTimeout(timer);
+  }, [flashMessage]);
+
+  const handleSelectMode = (nextMode: ReportPeriodMode) => {
+    if (nextMode === periodMode) {
+      return;
+    }
+    setLoading(true);
+    setPeriodMode(nextMode);
+  };
+
   const handleSelectDate = (nextDate: LocalDateParts) => {
     setLoading(true);
     setSelectedDate(nextDate);
   };
+
+  const handleShiftMonth = (delta: number) => {
+    const next = new Date(
+      selectedMonth.year,
+      selectedMonth.month - 1 + delta,
+      1
+    );
+    setLoading(true);
+    setSelectedMonth({
+      year: next.getFullYear(),
+      month: next.getMonth() + 1,
+    });
+  };
+
+  const handleInspectDay = (bucket: DailyRevenueBucket) => {
+    setLoading(true);
+    setSelectedDate({
+      year: bucket.year,
+      month: bucket.month,
+      day: bucket.day,
+    });
+    setPeriodMode('daily');
+  };
+
+  const periodDailyRows = useMemo((): DailyRevenueBucket[] => {
+    if (!report) {
+      return [];
+    }
+    if (periodMode === 'weekly') {
+      const byKey = new Map(
+        report.dailyBreakdown.map((item) => [item.dateKey, item])
+      );
+      const rows: DailyRevenueBucket[] = [];
+      for (let offset = 0; offset < 7; offset += 1) {
+        const day = shiftLocalDate(todayDate, -offset);
+        const key = toLocalDateKey(day);
+        rows.push(
+          byKey.get(key) ?? {
+            year: day.year,
+            month: day.month,
+            day: day.day,
+            dateKey: key,
+            revenue: 0,
+            cashRevenue: 0,
+            qrisRevenue: 0,
+            transactionCount: 0,
+          }
+        );
+      }
+      return rows;
+    }
+    return report.dailyBreakdown;
+  }, [periodMode, report, todayDate]);
+
+  const maxDailyRevenue = useMemo(
+    () =>
+      periodDailyRows.reduce((max, item) => Math.max(max, item.revenue), 0),
+    [periodDailyRows]
+  );
 
   const handleBack = () => {
     if (router.canGoBack()) {
@@ -116,69 +258,184 @@ export default function ReportsScreen() {
           />
         </Pressable>
         <Text style={styles.headerTitle}>Laporan</Text>
-        <Text style={styles.headerDate}>{formatLocalDateShort(selectedDate)}</Text>
+        <Text style={styles.headerDate}>{headerPeriodLabel}</Text>
+      </View>
+
+      {flashMessage && (
+        <View style={styles.toastBanner}>
+          <Ionicons
+            name="checkmark-circle-outline"
+            size={Sizes.iconInline}
+            color={colors.toastText}
+          />
+          <Text style={styles.toastText}>{flashMessage}</Text>
+        </View>
+      )}
+
+      <View style={styles.modeTabs}>
+        <Pressable
+          style={[
+            styles.modeTab,
+            periodMode === 'daily' && styles.modeTabActive,
+          ]}
+          onPress={() => handleSelectMode('daily')}
+          accessibilityRole="tab"
+          accessibilityState={{ selected: periodMode === 'daily' }}
+        >
+          <Text
+            style={[
+              styles.modeTabText,
+              periodMode === 'daily' && styles.modeTabTextActive,
+            ]}
+          >
+            Harian
+          </Text>
+        </Pressable>
+
+        <Pressable
+          style={[
+            styles.modeTab,
+            periodMode === 'weekly' && styles.modeTabActive,
+          ]}
+          onPress={() => handleSelectMode('weekly')}
+          accessibilityRole="tab"
+          accessibilityState={{ selected: periodMode === 'weekly' }}
+        >
+          <Text
+            style={[
+              styles.modeTabText,
+              periodMode === 'weekly' && styles.modeTabTextActive,
+            ]}
+          >
+            7 Hari
+          </Text>
+        </Pressable>
+
+        <Pressable
+          style={[
+            styles.modeTab,
+            periodMode === 'monthly' && styles.modeTabActive,
+          ]}
+          onPress={() => handleSelectMode('monthly')}
+          accessibilityRole="tab"
+          accessibilityState={{ selected: periodMode === 'monthly' }}
+        >
+          <Text
+            style={[
+              styles.modeTabText,
+              periodMode === 'monthly' && styles.modeTabTextActive,
+            ]}
+          >
+            Bulanan
+          </Text>
+        </Pressable>
       </View>
 
       <View style={styles.filterBar}>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chipRow}
-        >
-          <Pressable
-            style={[styles.chip, isToday && styles.chipActive]}
-            onPress={() => handleSelectDate(todayDate)}
-            hitSlop={Sizes.hitSlop}
-            accessibilityRole="button"
-            accessibilityState={{ selected: isToday }}
-            accessibilityLabel="Laporan hari ini"
+        {periodMode === 'daily' ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.chipRow}
           >
-            <Text style={[styles.chipText, isToday && styles.chipTextActive]}>
-              Hari ini
-            </Text>
-          </Pressable>
-
-          <Pressable
-            style={[styles.chip, isYesterday && styles.chipActive]}
-            onPress={() => handleSelectDate(yesterdayDate)}
-            hitSlop={Sizes.hitSlop}
-            accessibilityRole="button"
-            accessibilityState={{ selected: isYesterday }}
-            accessibilityLabel="Laporan kemarin"
-          >
-            <Text
-              style={[styles.chipText, isYesterday && styles.chipTextActive]}
+            <Pressable
+              style={[styles.chip, isToday && styles.chipActive]}
+              onPress={() => handleSelectDate(todayDate)}
+              hitSlop={Sizes.hitSlop}
+              accessibilityRole="button"
+              accessibilityState={{ selected: isToday }}
+              accessibilityLabel="Laporan hari ini"
             >
-              Kemarin
-            </Text>
-          </Pressable>
+              <Text style={[styles.chipText, isToday && styles.chipTextActive]}>
+                Hari ini
+              </Text>
+            </Pressable>
 
-          <Pressable
-            style={[
-              styles.chip,
-              styles.customDateChip,
-              isCustomDate && styles.chipActive,
-            ]}
-            onPress={() => setDatePickerOpen(true)}
-            hitSlop={Sizes.hitSlop}
-            accessibilityRole="button"
-            accessibilityState={{ selected: isCustomDate }}
-            accessibilityLabel="Pilih tanggal laporan"
-          >
-            <Ionicons
-              name="calendar-outline"
-              size={Sizes.iconInline}
-              color={isCustomDate ? colors.onSolid : colors.arang}
-            />
-            <Text
-              style={[styles.chipText, isCustomDate && styles.chipTextActive]}
+            <Pressable
+              style={[styles.chip, isYesterday && styles.chipActive]}
+              onPress={() => handleSelectDate(yesterdayDate)}
+              hitSlop={Sizes.hitSlop}
+              accessibilityRole="button"
+              accessibilityState={{ selected: isYesterday }}
+              accessibilityLabel="Laporan kemarin"
             >
-              {isCustomDate
-                ? formatLocalDateShort(selectedDate)
-                : 'Pilih tanggal'}
-            </Text>
-          </Pressable>
-        </ScrollView>
+              <Text
+                style={[styles.chipText, isYesterday && styles.chipTextActive]}
+              >
+                Kemarin
+              </Text>
+            </Pressable>
+
+            <Pressable
+              style={[
+                styles.chip,
+                styles.customDateChip,
+                isCustomDate && styles.chipActive,
+              ]}
+              onPress={() => setDatePickerOpen(true)}
+              hitSlop={Sizes.hitSlop}
+              accessibilityRole="button"
+              accessibilityState={{ selected: isCustomDate }}
+              accessibilityLabel="Pilih tanggal laporan"
+            >
+              <Ionicons
+                name="calendar-outline"
+                size={Sizes.iconInline}
+                color={isCustomDate ? colors.onSolid : colors.arang}
+              />
+              <Text
+                style={[styles.chipText, isCustomDate && styles.chipTextActive]}
+              >
+                {isCustomDate
+                  ? formatLocalDateShort(selectedDate)
+                  : 'Pilih tanggal'}
+              </Text>
+            </Pressable>
+          </ScrollView>
+        ) : periodMode === 'weekly' ? (
+          <View style={styles.periodInfoBar}>
+            <Text style={styles.periodInfoLabel}>7 hari terakhir</Text>
+            <Text style={styles.periodInfoRange}>{headerPeriodLabel}</Text>
+          </View>
+        ) : (
+          <View style={styles.monthSwitcherBar}>
+            <Pressable
+              style={({ pressed }) => [
+                styles.monthNavButton,
+                pressed && styles.pressedSurface,
+              ]}
+              onPress={() => handleShiftMonth(-1)}
+              accessibilityRole="button"
+              accessibilityLabel="Bulan sebelumnya"
+            >
+              <Ionicons
+                name="chevron-back"
+                size={Sizes.iconButton}
+                color={colors.tintaInk}
+              />
+            </Pressable>
+
+            <Text style={styles.monthSwitcherTitle}>{headerPeriodLabel}</Text>
+
+            <Pressable
+              style={({ pressed }) => [
+                styles.monthNavButton,
+                canGoNextMonth && pressed && styles.pressedSurface,
+                !canGoNextMonth && styles.monthNavDisabled,
+              ]}
+              onPress={() => handleShiftMonth(1)}
+              disabled={!canGoNextMonth}
+              accessibilityRole="button"
+              accessibilityLabel="Bulan berikutnya"
+            >
+              <Ionicons
+                name="chevron-forward"
+                size={Sizes.iconButton}
+                color={canGoNextMonth ? colors.tintaInk : colors.abu}
+              />
+            </Pressable>
+          </View>
+        )}
       </View>
 
       {loading ? (
@@ -285,12 +542,88 @@ export default function ReportsScreen() {
             </View>
           </View>
 
+          {periodMode !== 'daily' && (
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle}>Rincian per hari</Text>
+              <Text style={styles.sectionNote}>
+                Tap tanggal untuk melihat daftar struk pada hari tersebut.
+              </Text>
+              {periodDailyRows.length === 0 ? (
+                <View style={styles.emptyCard}>
+                  <Text style={styles.emptyText}>
+                    Belum ada penjualan di periode ini.
+                  </Text>
+                </View>
+              ) : (
+                <View style={styles.cardList}>
+                  {periodDailyRows.map((dayRow) => {
+                    const barWidthPercent =
+                      maxDailyRevenue > 0 && dayRow.revenue > 0
+                        ? Math.max(
+                            4,
+                            Math.round((dayRow.revenue / maxDailyRevenue) * 100)
+                          )
+                        : 0;
+
+                    return (
+                      <Pressable
+                        key={dayRow.dateKey}
+                        style={({ pressed }) => [
+                          styles.dailyRow,
+                          pressed && styles.pressedSurface,
+                        ]}
+                        onPress={() => handleInspectDay(dayRow)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${formatLocalDateWithWeekday(dayRow)}, ${dayRow.transactionCount} transaksi, total ${formatRupiah(dayRow.revenue)}`}
+                      >
+                        <View style={styles.dailyTopRow}>
+                          <Text style={styles.rowTitle}>
+                            {formatLocalDateWithWeekday(dayRow)}
+                          </Text>
+                          <View style={styles.rowRight}>
+                            <Text style={styles.rowAmount}>
+                              {formatRupiah(dayRow.revenue)}
+                            </Text>
+                            <Ionicons
+                              name="chevron-forward"
+                              size={Sizes.iconInline}
+                              color={colors.abu}
+                            />
+                          </View>
+                        </View>
+
+                        <View style={styles.dailyBarTrack}>
+                          <View
+                            style={[
+                              styles.dailyBarFill,
+                              { width: `${barWidthPercent}%` },
+                            ]}
+                          />
+                        </View>
+
+                        <Text style={styles.rowSub}>
+                          {dayRow.transactionCount === 0
+                            ? 'Belum ada transaksi'
+                            : `${dayRow.transactionCount} transaksi · Tunai ${formatRupiah(
+                                dayRow.cashRevenue
+                              )} · QRIS ${formatRupiah(dayRow.qrisRevenue)}`}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              )}
+            </View>
+          )}
+
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Produk terlaris</Text>
             {report.topProducts.length === 0 ? (
               <View style={styles.emptyCard}>
                 <Text style={styles.emptyText}>
-                  Belum ada produk terjual di tanggal ini.
+                  {periodMode === 'daily'
+                    ? 'Belum ada produk terjual di tanggal ini.'
+                    : 'Belum ada produk terjual di periode ini.'}
                 </Text>
               </View>
             ) : (
@@ -313,146 +646,164 @@ export default function ReportsScreen() {
             )}
           </View>
 
-          <View style={styles.section}>
-            <View style={styles.sectionHeaderRow}>
-              <Text style={styles.sectionTitle}>
-                Belum dibayar ({report.unpaidOrders.length})
-              </Text>
-              <View style={styles.activeBadge}>
-                <Text style={styles.activeBadgeText}>Aktif</Text>
-              </View>
-            </View>
-            <Text style={styles.sectionNote}>
-              Pesanan aktif tidak dihitung sebagai omzet sebelum dibayar.
-            </Text>
-
-            {report.unpaidOrders.length === 0 ? (
-              <View style={styles.emptyCard}>
-                <Text style={styles.emptyText}>
-                  Tidak ada pesanan aktif belum dibayar pada tanggal ini.
+          {(periodMode === 'daily' || report.unpaidOrders.length > 0) && (
+            <View style={styles.section}>
+              <View style={styles.sectionHeaderRow}>
+                <Text style={styles.sectionTitle}>
+                  Belum dibayar ({report.unpaidOrders.length})
                 </Text>
+                <View style={styles.activeBadge}>
+                  <Text style={styles.activeBadgeText}>Aktif</Text>
+                </View>
               </View>
-            ) : (
-              <View style={styles.cardList}>
-                {report.unpaidOrders.map((order) => (
-                  <Pressable
-                    key={order.orderId}
-                    style={({ pressed }) => [
-                      styles.unpaidRow,
-                      pressed && styles.pressedSurface,
-                    ]}
-                    onPress={() =>
-                      router.push({
-                        pathname: '/orders/[id]',
-                        params: { id: String(order.orderId) },
-                      })
-                    }
-                    accessibilityRole="button"
-                    accessibilityLabel={`Pesanan aktif ${
-                      order.tableNumber !== null
-                        ? `Meja ${order.tableNumber}`
-                        : `Bawa Pulang ${order.orderId}`
-                    }, ${formatRupiah(order.total)}`}
-                  >
-                    <View style={styles.rowMain}>
-                      <Text style={styles.rowTitle}>
-                        {order.tableNumber !== null
-                          ? `Meja ${order.tableNumber}`
-                          : `Bawa Pulang #${order.orderId}`}
-                      </Text>
-                      <Text style={styles.rowSub}>
-                        {formatTimeHHmm(order.createdAt)} · {order.itemCount} item
-                        {order.note ? ` · ${order.note}` : ''}
-                      </Text>
-                    </View>
-
-                    <View style={styles.rowRight}>
-                      <Text style={styles.rowAmount}>
-                        {formatRupiah(order.total)}
-                      </Text>
-                      <Ionicons
-                        name="chevron-forward"
-                        size={Sizes.iconInline}
-                        color={colors.abu}
-                      />
-                    </View>
-                  </Pressable>
-                ))}
-              </View>
-            )}
-          </View>
-
-          <View style={styles.section}>
-            <View style={styles.sectionHeaderRow}>
-              <Text style={styles.sectionTitle}>
-                Transaksi lunas ({report.paidOrders.length})
+              <Text style={styles.sectionNote}>
+                Pesanan aktif tidak dihitung sebagai omzet sebelum dibayar.
               </Text>
-              <View style={styles.paidBadge}>
-                <Ionicons
-                  name="checkmark-circle-outline"
-                  size={Sizes.iconBadge}
-                  color={colors.onSolid}
-                />
-                <Text style={styles.paidBadgeText}>Lunas</Text>
-              </View>
-            </View>
 
-            {report.paidOrders.length === 0 ? (
-              <View style={styles.emptyCard}>
-                <Text style={styles.emptyText}>
-                  Belum ada penjualan di tanggal ini.
-                </Text>
-              </View>
-            ) : (
-              <View style={styles.cardList}>
-                {report.paidOrders.map((order) => (
-                  <Pressable
-                    key={order.id}
-                    style={({ pressed }) => [
-                      styles.paidRow,
-                      pressed && styles.pressedSurface,
-                    ]}
-                    onPress={() =>
-                      router.push({
-                        pathname: '/orders/receipt',
-                        params: { id: String(order.id), from: 'report' },
-                      })
-                    }
-                    accessibilityRole="button"
-                    accessibilityLabel={`Lihat struk ${
-                      order.tableNumber !== null
-                        ? `Meja ${order.tableNumber}`
-                        : `Bawa Pulang ${order.id}`
-                    }, ${formatPaymentMethodLabel(order.paymentMethod)}, ${formatRupiah(order.total)}`}
-                  >
-                    <View style={styles.rowMain}>
-                      <Text style={styles.rowTitle}>
-                        {order.tableNumber !== null
+              {report.unpaidOrders.length === 0 ? (
+                <View style={styles.emptyCard}>
+                  <Text style={styles.emptyText}>
+                    Tidak ada pesanan aktif belum dibayar pada tanggal ini.
+                  </Text>
+                </View>
+              ) : (
+                <View style={styles.cardList}>
+                  {report.unpaidOrders.map((order) => (
+                    <Pressable
+                      key={order.orderId}
+                      style={({ pressed }) => [
+                        styles.unpaidRow,
+                        pressed && styles.pressedSurface,
+                      ]}
+                      onPress={() =>
+                        router.push({
+                          pathname: '/orders/[id]',
+                          params: { id: String(order.orderId) },
+                        })
+                      }
+                      accessibilityRole="button"
+                      accessibilityLabel={`Pesanan aktif ${
+                        order.tableNumber !== null
                           ? `Meja ${order.tableNumber}`
-                          : `Bawa Pulang #${order.id}`}
-                      </Text>
-                      <Text style={styles.rowSub}>
-                        {formatTimeHHmm(order.paidAt ?? order.createdAt)} ·{' '}
-                        {formatPaymentMethodLabel(order.paymentMethod)}
-                        {order.note ? ` · ${order.note}` : ''}
-                      </Text>
-                    </View>
+                          : `Bawa Pulang ${order.orderId}`
+                      }, ${formatRupiah(order.total)}`}
+                    >
+                      <View style={styles.rowMain}>
+                        <Text style={styles.rowTitle}>
+                          {order.tableNumber !== null
+                            ? `Meja ${order.tableNumber}`
+                            : `Bawa Pulang #${order.orderId}`}
+                        </Text>
+                        <Text style={styles.rowSub}>
+                          {formatTimeHHmm(order.createdAt)} · {order.itemCount} item
+                          {order.note ? ` · ${order.note}` : ''}
+                        </Text>
+                      </View>
 
-                    <View style={styles.rowRight}>
-                      <Text style={styles.rowAmount}>
-                        {formatRupiah(order.total)}
-                      </Text>
-                      <Ionicons
-                        name="chevron-forward"
-                        size={Sizes.iconInline}
-                        color={colors.abu}
-                      />
-                    </View>
-                  </Pressable>
-                ))}
+                      <View style={styles.rowRight}>
+                        <Text style={styles.rowAmount}>
+                          {formatRupiah(order.total)}
+                        </Text>
+                        <Ionicons
+                          name="chevron-forward"
+                          size={Sizes.iconInline}
+                          color={colors.abu}
+                        />
+                      </View>
+                    </Pressable>
+                  ))}
+                </View>
+              )}
+            </View>
+          )}
+
+          {periodMode === 'daily' && (
+            <View style={styles.section}>
+              <View style={styles.sectionHeaderRow}>
+                <Text style={styles.sectionTitle}>
+                  Transaksi lunas ({report.paidOrders.length})
+                </Text>
+                <View style={styles.paidBadge}>
+                  <Ionicons
+                    name="checkmark-circle-outline"
+                    size={Sizes.iconBadge}
+                    color={colors.onSolid}
+                  />
+                  <Text style={styles.paidBadgeText}>Lunas</Text>
+                </View>
               </View>
-            )}
-          </View>
+
+              {report.paidOrders.length === 0 ? (
+                <View style={styles.emptyCard}>
+                  <Text style={styles.emptyText}>
+                    Belum ada penjualan di tanggal ini.
+                  </Text>
+                </View>
+              ) : (
+                <View style={styles.cardList}>
+                  {report.paidOrders.map((order) => (
+                    <Pressable
+                      key={order.id}
+                      style={({ pressed }) => [
+                        styles.paidRow,
+                        pressed && styles.pressedSurface,
+                      ]}
+                      onPress={() =>
+                        router.push({
+                          pathname: '/orders/receipt',
+                          params: { id: String(order.id), from: 'report' },
+                        })
+                      }
+                      accessibilityRole="button"
+                      accessibilityLabel={`Lihat struk ${
+                        order.tableNumber !== null
+                          ? `Meja ${order.tableNumber}`
+                          : `Bawa Pulang ${order.id}`
+                      }, ${formatPaymentMethodLabel(order.paymentMethod)}, ${formatRupiah(order.total)}${
+                        order.updatedAt ? ', pernah diedit' : ''
+                      }`}
+                    >
+                      <View style={styles.rowMain}>
+                        <View style={styles.paidTitleRow}>
+                          <Text style={styles.rowTitle}>
+                            {order.tableNumber !== null
+                              ? `Meja ${order.tableNumber}`
+                              : `Bawa Pulang #${order.id}`}
+                          </Text>
+                          {order.updatedAt && (
+                            <View style={styles.editedBadge}>
+                              <Ionicons
+                                name="create-outline"
+                                size={Sizes.iconBadge}
+                                color={colors.onKopi}
+                              />
+                              <Text style={styles.editedBadgeText}>Diedit</Text>
+                            </View>
+                          )}
+                        </View>
+                        <Text style={styles.rowSub}>
+                          {formatTimeHHmm(order.paidAt ?? order.createdAt)} ·{' '}
+                          {formatPaymentMethodLabel(order.paymentMethod)}
+                          {order.note ? ` · ${order.note}` : ''}
+                        </Text>
+                      </View>
+
+                      <View style={styles.rowRight}>
+                        <Text style={styles.rowAmount}>
+                          {formatRupiah(order.total)}
+                        </Text>
+                        <Ionicons
+                          name="chevron-forward"
+                          size={Sizes.iconInline}
+                          color={colors.abu}
+                        />
+                      </View>
+                    </Pressable>
+                  ))}
+                </View>
+              )}
+            </View>
+          )}
         </ScrollView>
       )}
 
@@ -509,6 +860,77 @@ const createStyles = (colors: ThemeColors) =>
       borderBottomWidth: Sizes.borderWidth,
       borderBottomColor: colors.garis,
       paddingVertical: Spacing.sm,
+    },
+    modeTabs: {
+      flexDirection: 'row',
+      backgroundColor: colors.putih,
+      borderBottomWidth: Sizes.borderWidth,
+      borderBottomColor: colors.garis,
+      paddingHorizontal: Spacing.lg,
+      paddingVertical: Spacing.sm,
+      gap: Spacing.sm,
+    },
+    modeTab: {
+      flex: 1,
+      minHeight: Sizes.chipMinHeight,
+      borderRadius: Radius.button,
+      backgroundColor: colors.kertas,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.controlBorder,
+      justifyContent: 'center',
+      alignItems: 'center',
+      paddingHorizontal: Spacing.sm,
+    },
+    modeTabActive: {
+      backgroundColor: colors.tinta,
+      borderColor: colors.tinta,
+    },
+    modeTabText: {
+      ...Typography.labelBold,
+      color: colors.arang,
+    },
+    modeTabTextActive: {
+      color: colors.onSolid,
+    },
+    periodInfoBar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: Spacing.lg,
+      minHeight: Sizes.chipMinHeight,
+      gap: Spacing.sm,
+    },
+    periodInfoLabel: {
+      ...Typography.labelBold,
+      color: colors.abu,
+    },
+    periodInfoRange: {
+      ...Typography.labelBold,
+      color: colors.arang,
+      fontVariant: ['tabular-nums'],
+    },
+    monthSwitcherBar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: Spacing.sm,
+      gap: Spacing.sm,
+    },
+    monthNavButton: {
+      width: Sizes.touchMin,
+      height: Sizes.touchMin,
+      borderRadius: Radius.button,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    monthNavDisabled: {
+      opacity: 0.45,
+    },
+    monthSwitcherTitle: {
+      ...Typography.sectionTitle,
+      color: colors.arang,
+      textAlign: 'center',
+      flex: 1,
     },
     chipRow: {
       paddingHorizontal: Spacing.lg,
@@ -701,6 +1123,33 @@ const createStyles = (colors: ThemeColors) =>
       paddingVertical: Spacing.md,
       gap: Spacing.md,
     },
+    dailyRow: {
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.controlBorder,
+      borderRadius: Radius.card,
+      minHeight: Sizes.cardRowMinHeight,
+      paddingHorizontal: Spacing.lg,
+      paddingVertical: Spacing.md,
+      gap: Spacing.sm,
+    },
+    dailyTopRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: Spacing.sm,
+    },
+    dailyBarTrack: {
+      height: Sizes.progressBarHeight,
+      borderRadius: Radius.chip,
+      backgroundColor: colors.kertas,
+      overflow: 'hidden',
+    },
+    dailyBarFill: {
+      height: Sizes.progressBarHeight,
+      borderRadius: Radius.chip,
+      backgroundColor: colors.tintaInk,
+    },
     rankText: {
       ...Typography.bodyBold,
       color: colors.tintaInk,
@@ -756,5 +1205,42 @@ const createStyles = (colors: ThemeColors) =>
       ...Typography.bodyBold,
       color: colors.arang,
       fontVariant: ['tabular-nums'],
+    },
+    toastBanner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: colors.toastBg,
+      borderRadius: Radius.card,
+      marginHorizontal: Spacing.lg,
+      marginTop: Spacing.sm,
+      paddingHorizontal: Spacing.md,
+      paddingVertical: Spacing.sm,
+      gap: Spacing.sm,
+    },
+    toastText: {
+      ...Typography.bodyBold,
+      color: colors.toastText,
+      flex: 1,
+    },
+    paidTitleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      flexWrap: 'wrap',
+      gap: Spacing.xs,
+    },
+    editedBadge: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: colors.kopi,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.kopiBorder,
+      borderRadius: Radius.chip,
+      paddingHorizontal: Spacing.sm,
+      paddingVertical: Spacing.xs,
+      gap: Spacing.xs,
+    },
+    editedBadgeText: {
+      ...Typography.labelBold,
+      color: colors.onKopi,
     },
   });

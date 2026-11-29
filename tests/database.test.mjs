@@ -28,15 +28,20 @@ registerHooks({
 const { MIGRATIONS, migrateDatabase } = await import('../src/db/migrations.ts');
 const { seedSampleProducts, SAMPLE_PRODUCTS } = await import('../src/db/seed.ts');
 const {
+  formatDateRangeShort,
   formatDateTimeId,
+  formatLocalDateWithWeekday,
   formatPaymentMethodLabel,
   formatReceiptText,
   formatRupiah,
   formatThousands,
   formatTimeHHmm,
+  getLastNDaysLocalRange,
   getLocalDayUtcRange,
+  getLocalMonthUtcRange,
   parseRupiahInput,
   shiftLocalDate,
+  toLocalDateKey,
 } = await import('../src/utils/format.ts');
 const { getDailyReport } = await import('../src/repositories/reportRepository.ts');
 const { formatFriendlyError } = await import('../src/utils/feedback.ts');
@@ -65,7 +70,10 @@ const {
   addOrderItem,
   updateOrderItemQuantity,
   removeOrderItem,
+  mergeOrders,
   payOrder,
+  payPartialOrder,
+  updatePaidOrder,
   cancelOrder,
   deleteOrder,
 } = await import('../src/repositories/orderRepository.ts');
@@ -352,6 +360,7 @@ test('seedSampleProducts seeds once across all 5 categories and format helpers p
       paymentMethod: 'cash',
       createdAt: '2026-11-28T04:00:00.000Z',
       paidAt: '2026-11-28T04:10:00.000Z',
+      updatedAt: null,
       total: 10000,
       cashReceived: 20000,
       changeAmount: 10000,
@@ -384,6 +393,7 @@ test('seedSampleProducts seeds once across all 5 categories and format helpers p
       paymentMethod: 'qris',
       createdAt: '2026-11-28T04:00:00.000Z',
       paidAt: '2026-11-28T04:12:00.000Z',
+      updatedAt: null,
       total: 10000,
       cashReceived: 10000,
       changeAmount: 0,
@@ -683,14 +693,15 @@ test('payOrder supports QRIS vs Tunai, migrates v1 paid orders to cash, and spli
     [t1, t1]
   );
 
-  // Run v2 migration on the existing v1 database.
+  // Run v2/v3 migrations on the existing v1 database.
   await migrateDatabase(db);
   const versionRow = await db.getFirstAsync('PRAGMA user_version;');
-  assert.equal(versionRow.user_version, 2);
+  assert.equal(versionRow.user_version, MIGRATIONS.length);
 
-  // Legacy v1 paid order must be backfilled as 'cash'.
+  // Legacy v1 paid order must be backfilled as 'cash' and have null updatedAt.
   const legacyOrder = await getOrderById(db, 1);
   assert.equal(legacyOrder.paymentMethod, 'cash');
+  assert.equal(legacyOrder.updatedAt, null);
 
   // Create and pay an order with QRIS (auto exact total, changeAmount = 0).
   const qrisOrder = await createOrder(db, { tableNumber: 5, note: 'Bu Sari', createdAt: t2 });
@@ -714,4 +725,316 @@ test('payOrder supports QRIS vs Tunai, migrates v1 paid orders to cash, and spli
   assert.equal(report.cashTransactionCount, 1);
   assert.equal(report.qrisRevenue, 16000);
   assert.equal(report.qrisTransactionCount, 1);
+});
+
+test('weekly and monthly ranges aggregate dailyBreakdown accurately across month boundaries', async () => {
+  const db = createTestDb();
+  await migrateDatabase(db);
+
+  const kopi = await createProduct(db, { name: 'Kopi Susu', price: 6000, category: 'Kopi' });
+  const roti = await createProduct(db, { name: 'Roti Bakar', price: 10000, category: 'Makanan' });
+
+  // Range helpers across month and leap-year boundaries.
+  const crossMonth7d = getLastNDaysLocalRange({ year: 2026, month: 12, day: 3 }, 7);
+  assert.equal(toLocalDateKey(crossMonth7d.startDate), '2026-11-27');
+  assert.equal(toLocalDateKey(crossMonth7d.endDate), '2026-12-03');
+  assert.equal(
+    formatDateRangeShort(crossMonth7d.startDate, crossMonth7d.endDate),
+    '27 Nov - 3 Des 2026'
+  );
+  assert.match(
+    formatLocalDateWithWeekday({ year: 2026, month: 11, day: 29 }),
+    /^(Min|Sen|Sel|Rab|Kam|Jum|Sab), 29 Nov$/
+  );
+
+  const leapFeb = getLocalMonthUtcRange(2024, 2);
+  assert.equal(leapFeb.endDate.day, 29);
+
+  // Seed paid orders on Nov 25, Nov 29 (cash + QRIS), and Dec 2 (within 7d of Dec 3, next month).
+  const nov25 = new Date(2026, 10, 25, 11, 0, 0, 0).toISOString();
+  const nov29a = new Date(2026, 10, 29, 8, 30, 0, 0).toISOString();
+  const nov29b = new Date(2026, 10, 29, 20, 15, 0, 0).toISOString();
+  const dec02 = new Date(2026, 11, 2, 15, 0, 0, 0).toISOString();
+
+  const oNov25 = await createOrder(db, { tableNumber: 1, createdAt: nov25 });
+  await addOrderItem(db, oNov25.id, roti.id, 2); // 20.000
+  await payOrder(db, oNov25.id, { paymentMethod: 'cash', cashReceived: 20000, paidAt: nov25 });
+
+  const oNov29a = await createOrder(db, { tableNumber: 2, createdAt: nov29a });
+  await addOrderItem(db, oNov29a.id, kopi.id, 2); // 12.000
+  await payOrder(db, oNov29a.id, { paymentMethod: 'cash', cashReceived: 15000, paidAt: nov29a });
+
+  const oNov29b = await createOrder(db, { tableNumber: 3, createdAt: nov29b });
+  await addOrderItem(db, oNov29b.id, roti.id, 1); // 10.000
+  await payOrder(db, oNov29b.id, { paymentMethod: 'qris', paidAt: nov29b });
+
+  const oDec02 = await createOrder(db, { tableNumber: 4, createdAt: dec02 });
+  await addOrderItem(db, oDec02.id, kopi.id, 3); // 18.000
+  await payOrder(db, oDec02.id, { paymentMethod: 'qris', paidAt: dec02 });
+
+  // 7-day report ending 2026-12-03 includes Nov 29 (22.000) and Dec 2 (18.000), excludes Nov 25.
+  const weekly = await getDailyReport(db, crossMonth7d.range);
+  assert.equal(weekly.totalRevenue, 40000);
+  assert.equal(weekly.cashRevenue, 12000);
+  assert.equal(weekly.qrisRevenue, 28000);
+  assert.equal(weekly.paidTransactionCount, 3);
+  assert.deepEqual(
+    weekly.dailyBreakdown.map((d) => [d.dateKey, d.revenue, d.cashRevenue, d.qrisRevenue, d.transactionCount]),
+    [
+      ['2026-12-02', 18000, 0, 18000, 1],
+      ['2026-11-29', 22000, 12000, 10000, 2],
+    ]
+  );
+
+  // November 2026 monthly report includes Nov 25 (20.000) and Nov 29 (22.000), excludes Dec 2.
+  const novRange = getLocalMonthUtcRange(2026, 11).range;
+  const monthly = await getDailyReport(db, novRange);
+  assert.equal(monthly.totalRevenue, 42000);
+  assert.equal(monthly.cashRevenue, 32000);
+  assert.equal(monthly.qrisRevenue, 10000);
+  assert.equal(monthly.paidTransactionCount, 3);
+  assert.deepEqual(
+    monthly.dailyBreakdown.map((d) => [d.dateKey, d.revenue, d.transactionCount]),
+    [
+      ['2026-11-29', 22000, 2],
+      ['2026-11-25', 20000, 1],
+    ]
+  );
+});
+
+test('mergeOrders combines active tables, consolidates matching snapshots, preserves notes, and frees source table', async () => {
+  const db = createTestDb();
+  await migrateDatabase(db);
+
+  const kopi = await createProduct(db, { name: 'Kopi Tubruk', price: 5000, category: 'Kopi' });
+  const mie = await createProduct(db, { name: 'Indomie', price: 8000, category: 'Makanan' });
+
+  const table5 = await createOrder(db, { tableNumber: 5, note: 'Pak Budi' });
+  await addOrderItem(db, table5.id, kopi.id, 2); // 10.000
+
+  const table2 = await createOrder(db, { tableNumber: 2, note: 'Mas Andi' });
+  await addOrderItem(db, table2.id, kopi.id, 1); // +5.000
+  await addOrderItem(db, table2.id, mie.id, 2);  // +16.000
+
+  // Self-merge is rejected.
+  await assert.rejects(() => mergeOrders(db, table5.id, table5.id), /pesanan lain/);
+
+  const merged = await mergeOrders(db, table5.id, table2.id);
+  assert.equal(merged.tableNumber, 5);
+  assert.equal(merged.note, 'Pak Budi, Mas Andi');
+  assert.equal(merged.total, 31000);
+  assert.equal(merged.items.length, 2);
+  assert.equal(merged.items[0].productName, 'Kopi Tubruk');
+  assert.equal(merged.items[0].quantity, 3);
+  assert.equal(merged.items[1].productName, 'Indomie');
+  assert.equal(merged.items[1].quantity, 2);
+
+  // Table 2 is immediately free and source order no longer exists as active.
+  assert.equal(await getActiveOrderByTable(db, 2), null);
+  assert.equal(await getOrderById(db, table2.id), null);
+  const active = await listActiveOrders(db);
+  assert.equal(active.length, 1);
+  assert.equal(active[0].orderId, table5.id);
+});
+
+test('payPartialOrder splits items across Tunai and QRIS, keeps table active until last item, and balances reports', async () => {
+  const db = createTestDb();
+  await migrateDatabase(db);
+
+  const kopi = await createProduct(db, { name: 'Kopi Susu', price: 6000, category: 'Kopi' });
+  const roti = await createProduct(db, { name: 'Roti Bakar', price: 10000, category: 'Makanan' });
+
+  const day = { year: 2026, month: 11, day: 29 };
+  const range = getLocalDayUtcRange(day);
+  const ts1 = new Date(2026, 10, 29, 12, 0, 0, 0).toISOString();
+  const ts2 = new Date(2026, 10, 29, 12, 15, 0, 0).toISOString();
+  const ts3 = new Date(2026, 10, 29, 12, 30, 0, 0).toISOString();
+
+  const order = await createOrder(db, { tableNumber: 6, note: 'Rombongan', createdAt: ts1 });
+  let current = await addOrderItem(db, order.id, kopi.id, 3); // 18.000
+  current = await addOrderItem(db, order.id, roti.id, 2);      // 20.000 -> total 38.000
+
+  const kopiItem = current.items.find((i) => i.productName === 'Kopi Susu');
+  const rotiItem = current.items.find((i) => i.productName === 'Roti Bakar');
+
+  // Validation rejects empty/over-quantity selection.
+  await assert.rejects(() => payPartialOrder(db, order.id, { items: [], cashReceived: 0 }), /minimal 1 item/);
+  await assert.rejects(
+    () => payPartialOrder(db, order.id, { items: [{ orderItemId: kopiItem.id, quantity: 4 }], cashReceived: 24000 }),
+    /melebihi sisa pesanan/
+  );
+
+  // Person 1 pays 1 Kopi Susu + 1 Roti Bakar via Tunai (16.000, cash 20.000 -> change 4.000).
+  const split1 = await payPartialOrder(db, order.id, {
+    items: [
+      { orderItemId: kopiItem.id, quantity: 1 },
+      { orderItemId: rotiItem.id, quantity: 1 },
+    ],
+    paymentMethod: 'cash',
+    cashReceived: 20000,
+    paidAt: ts1,
+  });
+  assert.equal(split1.paidOrder.status, 'paid');
+  assert.equal(split1.paidOrder.tableNumber, 6);
+  assert.equal(split1.paidOrder.paymentMethod, 'cash');
+  assert.equal(split1.paidOrder.total, 16000);
+  assert.equal(split1.paidOrder.changeAmount, 4000);
+  assert.ok(split1.remainingOrder);
+  assert.equal(split1.remainingOrder.status, 'active');
+  assert.equal(split1.remainingOrder.total, 22000);
+
+  // Table 6 remains occupied for the remaining friends.
+  assert.ok(await getActiveOrderByTable(db, 6));
+
+  // Person 2 pays 1 Roti Bakar via QRIS (10.000).
+  const split2 = await payPartialOrder(db, order.id, {
+    items: [{ orderItemId: rotiItem.id, quantity: 1 }],
+    paymentMethod: 'qris',
+    paidAt: ts2,
+  });
+  assert.equal(split2.paidOrder.paymentMethod, 'qris');
+  assert.equal(split2.paidOrder.total, 10000);
+  assert.ok(split2.remainingOrder);
+  assert.equal(split2.remainingOrder.total, 12000);
+  assert.equal(split2.remainingOrder.items.length, 1);
+  assert.equal(split2.remainingOrder.items[0].quantity, 2);
+
+  // Person 3 pays all remaining items (2 Kopi Susu = 12.000) via split tab -> closes table cleanly.
+  const split3 = await payPartialOrder(db, order.id, {
+    items: [{ orderItemId: kopiItem.id, quantity: 2 }],
+    paymentMethod: 'cash',
+    cashReceived: 12000,
+    paidAt: ts3,
+  });
+  assert.equal(split3.paidOrder.id, order.id);
+  assert.equal(split3.paidOrder.status, 'paid');
+  assert.equal(split3.remainingOrder, null);
+  assert.equal(await getActiveOrderByTable(db, 6), null);
+
+  // Report totals equal original 38.000 with zero double counting.
+  const report = await getDailyReport(db, range);
+  assert.equal(report.totalRevenue, 38000);
+  assert.equal(report.cashRevenue, 28000);
+  assert.equal(report.cashTransactionCount, 2);
+  assert.equal(report.qrisRevenue, 10000);
+  assert.equal(report.qrisTransactionCount, 1);
+  assert.equal(report.paidTransactionCount, 3);
+  assert.equal(report.unpaidOrders.length, 0);
+  assert.deepEqual(
+    report.topProducts.map((p) => [p.productName, p.quantitySold, p.revenue]),
+    [
+      ['Kopi Susu', 3, 18000],
+      ['Roti Bakar', 2, 20000],
+    ]
+  );
+});
+
+test('updatePaidOrder edits completed orders, marks updatedAt, and deleteOrder removes them from reports', async () => {
+  const db = createTestDb();
+  await migrateDatabase(db);
+
+  const kopi = await createProduct(db, { name: 'Kopi Tubruk', price: 5000, category: 'Kopi' });
+  const gorengan = await createProduct(db, { name: 'Pisang Goreng', price: 3000, category: 'Snack' });
+
+  const paidAt = '2026-11-29T05:00:00.000Z';
+  const updatedAt = '2026-11-29T05:25:00.000Z';
+  const range = {
+    startIso: '2026-11-29T00:00:00.000Z',
+    endIso: '2026-11-29T23:59:59.999Z',
+  };
+
+  // Active order cannot be edited via updatePaidOrder.
+  const activeOrder = await createOrder(db, { tableNumber: 3 });
+  await addOrderItem(db, activeOrder.id, kopi.id, 1);
+  await assert.rejects(
+    () =>
+      updatePaidOrder(db, activeOrder.id, {
+        tableNumber: 3,
+        paymentMethod: 'cash',
+        cashReceived: 5000,
+        items: [{ productId: kopi.id, productName: kopi.name, unitPrice: kopi.price, quantity: 1 }],
+      }),
+    /Hanya pesanan selesai/
+  );
+
+  // Pay order originally as 2 Kopi Tubruk (10.000) via Tunai.
+  const initialPaid = await payOrder(db, activeOrder.id, {
+    paymentMethod: 'cash',
+    cashReceived: 10000,
+    paidAt,
+  });
+  assert.equal(initialPaid.updatedAt, null);
+
+  // Reject empty item list or underpayment on paid edit.
+  await assert.rejects(
+    () =>
+      updatePaidOrder(db, activeOrder.id, {
+        tableNumber: 3,
+        paymentMethod: 'cash',
+        cashReceived: 10000,
+        items: [],
+      }),
+    /minimal 1 item/
+  );
+  await assert.rejects(
+    () =>
+      updatePaidOrder(db, activeOrder.id, {
+        tableNumber: 3,
+        paymentMethod: 'cash',
+        cashReceived: 5000,
+        items: [{ productId: kopi.id, productName: kopi.name, unitPrice: kopi.price, quantity: 2 }],
+      }),
+    /kurang dari total/
+  );
+
+  // Edit completed order: change table 3 -> 5, add note, swap to 1 Kopi Tubruk + 2 Pisang Goreng (11.000), switch to QRIS.
+  const edited = await updatePaidOrder(db, activeOrder.id, {
+    tableNumber: 5,
+    note: 'Revisi kasir',
+    paymentMethod: 'qris',
+    cashReceived: 11000,
+    updatedAt,
+    items: [
+      { productId: kopi.id, productName: kopi.name, unitPrice: kopi.price, quantity: 1 },
+      { productId: gorengan.id, productName: gorengan.name, unitPrice: gorengan.price, quantity: 2 },
+    ],
+  });
+
+  assert.equal(edited.status, 'paid');
+  assert.equal(edited.tableNumber, 5);
+  assert.equal(edited.note, 'Revisi kasir');
+  assert.equal(edited.paymentMethod, 'qris');
+  assert.equal(edited.total, 11000);
+  assert.equal(edited.cashReceived, 11000);
+  assert.equal(edited.changeAmount, 0);
+  assert.equal(edited.paidAt, paidAt);
+  assert.equal(edited.updatedAt, updatedAt);
+  assert.equal(edited.items.length, 2);
+
+  // Receipt text clearly marks edited orders.
+  const receiptText = formatReceiptText(edited, 'Warkop Mas Adi');
+  assert.equal(receiptText.includes('Status  : Diedit ('), true);
+
+  // Report reflects updated total, QRIS bucket, updatedAt flag, and adjusted product quantities.
+  const afterEditReport = await getDailyReport(db, range);
+  assert.equal(afterEditReport.totalRevenue, 11000);
+  assert.equal(afterEditReport.cashRevenue, 0);
+  assert.equal(afterEditReport.qrisRevenue, 11000);
+  assert.equal(afterEditReport.paidOrders.length, 1);
+  assert.equal(afterEditReport.paidOrders[0].updatedAt, updatedAt);
+  assert.deepEqual(
+    afterEditReport.topProducts.map((p) => [p.productName, p.quantitySold, p.revenue]),
+    [
+      ['Pisang Goreng', 2, 6000],
+      ['Kopi Tubruk', 1, 5000],
+    ]
+  );
+
+  // Deleting the paid order removes it and zeroes report totals.
+  assert.equal(await deleteOrder(db, activeOrder.id), true);
+  assert.equal(await getOrderById(db, activeOrder.id), null);
+  const afterDeleteReport = await getDailyReport(db, range);
+  assert.equal(afterDeleteReport.totalRevenue, 0);
+  assert.equal(afterDeleteReport.paidTransactionCount, 0);
+  assert.equal(afterDeleteReport.paidOrders.length, 0);
 });

@@ -23,8 +23,12 @@ import {
   Typography,
 } from '@/constants/theme';
 import { useTheme } from '@/context/ThemeContext';
-import { getOrderById, payOrder } from '@/repositories';
-import type { OrderWithItems, PaymentMethod } from '@/types/database';
+import { getOrderById, payOrder, payPartialOrder } from '@/repositories';
+import type {
+  OrderWithItems,
+  PaymentMethod,
+  SplitBillSelection,
+} from '@/types/database';
 import { formatFriendlyError } from '@/utils/feedback';
 import {
   formatRupiah,
@@ -51,6 +55,8 @@ export default function PayOrderScreen() {
   const [order, setOrder] = useState<OrderWithItems | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [payMode, setPayMode] = useState<'full' | 'split'>('full');
+  const [splitQuantities, setSplitQuantities] = useState<Record<number, number>>({});
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
   const [cashText, setCashText] = useState('');
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -91,6 +97,45 @@ export default function PayOrderScreen() {
 
   const cashReceived = useMemo(() => parseRupiahInput(cashText), [cashText]);
 
+  const totalOrderItemCount = useMemo(
+    () => (order ? order.items.reduce((sum, item) => sum + item.quantity, 0) : 0),
+    [order]
+  );
+
+  const canSplit = totalOrderItemCount > 1;
+
+  const splitSummary = useMemo(() => {
+    if (!order) {
+      return {
+        selectedCount: 0,
+        splitTotal: 0,
+        selectedItems: [] as SplitBillSelection[],
+      };
+    }
+
+    let selectedCount = 0;
+    let splitTotal = 0;
+    const selectedItems: SplitBillSelection[] = [];
+
+    for (const item of order.items) {
+      const rawQty = splitQuantities[item.id] ?? 0;
+      const qty = Math.min(Math.max(0, rawQty), item.quantity);
+      if (qty > 0) {
+        selectedCount += qty;
+        splitTotal += item.unitPrice * qty;
+        selectedItems.push({ orderItemId: item.id, quantity: qty });
+      }
+    }
+
+    return { selectedCount, splitTotal, selectedItems };
+  }, [order, splitQuantities]);
+
+  const payableTotal = order
+    ? payMode === 'split'
+      ? splitSummary.splitTotal
+      : order.total
+    : 0;
+
   const handleCashChange = (raw: string) => {
     setSubmitError(null);
     const parsed = parseRupiahInput(raw);
@@ -107,13 +152,48 @@ export default function PayOrderScreen() {
     setPaymentMethod(nextMethod);
   };
 
+  const handleSelectPayMode = (nextMode: 'full' | 'split') => {
+    setSubmitError(null);
+    setPayMode(nextMode);
+  };
+
+  const handleSetSplitQty = (orderItemId: number, maxQty: number, nextQty: number) => {
+    setSubmitError(null);
+    const clamped = Math.min(Math.max(0, nextQty), maxQty);
+    setSplitQuantities((prev) => ({
+      ...prev,
+      [orderItemId]: clamped,
+    }));
+  };
+
+  const handleToggleAllSplit = () => {
+    if (!order) {
+      return;
+    }
+    setSubmitError(null);
+    const allSelected = splitSummary.selectedCount === totalOrderItemCount;
+    if (allSelected) {
+      setSplitQuantities({});
+      return;
+    }
+    const allMap: Record<number, number> = {};
+    for (const item of order.items) {
+      allMap[item.id] = item.quantity;
+    }
+    setSplitQuantities(allMap);
+  };
+
+  const hasValidSelection =
+    payMode === 'full' || splitSummary.selectedCount > 0;
+
   const canConfirm =
     order !== null &&
     order.status === 'active' &&
     order.items.length > 0 &&
+    hasValidSelection &&
     !submitting &&
     (paymentMethod === 'qris' ||
-      (cashReceived !== null && cashReceived >= order.total));
+      (cashReceived !== null && cashReceived >= payableTotal));
 
   const handleConfirmPayment = async () => {
     if (!canConfirm || order === null) {
@@ -127,13 +207,26 @@ export default function PayOrderScreen() {
     setSubmitting(true);
     setSubmitError(null);
     try {
-      const paidOrder =
-        paymentMethod === 'qris'
-          ? await payOrder(db, order.id, { paymentMethod: 'qris' })
-          : await payOrder(db, order.id, {
-              paymentMethod: 'cash',
-              cashReceived: cashReceived ?? order.total,
-            });
+      let paidOrder: OrderWithItems;
+      if (payMode === 'split') {
+        const result = await payPartialOrder(db, order.id, {
+          items: splitSummary.selectedItems,
+          paymentMethod,
+          cashReceived:
+            paymentMethod === 'cash'
+              ? (cashReceived ?? payableTotal)
+              : undefined,
+        });
+        paidOrder = result.paidOrder;
+      } else {
+        paidOrder =
+          paymentMethod === 'qris'
+            ? await payOrder(db, order.id, { paymentMethod: 'qris' })
+            : await payOrder(db, order.id, {
+                paymentMethod: 'cash',
+                cashReceived: cashReceived ?? order.total,
+              });
+      }
       void triggerLightHaptic();
       router.replace({
         pathname: '/orders/receipt',
@@ -242,14 +335,60 @@ export default function PayOrderScreen() {
     );
   }
 
-  const isInsufficient = cashReceived !== null && cashReceived < order.total;
-  const isSufficient = cashReceived !== null && cashReceived >= order.total;
+  const isInsufficient =
+    hasValidSelection && cashReceived !== null && cashReceived < payableTotal;
+  const isSufficient =
+    hasValidSelection && cashReceived !== null && cashReceived >= payableTotal;
   const difference =
-    cashReceived !== null ? Math.abs(cashReceived - order.total) : 0;
+    cashReceived !== null ? Math.abs(cashReceived - payableTotal) : 0;
 
   return (
     <View style={styles.screen}>
       {renderHeader()}
+
+      {canSplit && (
+        <View style={styles.modeTabs}>
+          <Pressable
+            style={[
+              styles.modeTab,
+              payMode === 'full' && styles.modeTabActive,
+            ]}
+            onPress={() => handleSelectPayMode('full')}
+            disabled={submitting}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: payMode === 'full' }}
+          >
+            <Text
+              style={[
+                styles.modeTabText,
+                payMode === 'full' && styles.modeTabTextActive,
+              ]}
+            >
+              Bayar Semua
+            </Text>
+          </Pressable>
+
+          <Pressable
+            style={[
+              styles.modeTab,
+              payMode === 'split' && styles.modeTabActive,
+            ]}
+            onPress={() => handleSelectPayMode('split')}
+            disabled={submitting}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: payMode === 'split' }}
+          >
+            <Text
+              style={[
+                styles.modeTabText,
+                payMode === 'split' && styles.modeTabTextActive,
+              ]}
+            >
+              Bayar Terpisah
+            </Text>
+          </Pressable>
+        </View>
+      )}
 
       <KeyboardAvoidingView
         style={styles.flex}
@@ -260,12 +399,148 @@ export default function PayOrderScreen() {
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.content}
         >
+          {payMode === 'split' && canSplit && (
+            <View style={styles.splitCard}>
+              <View style={styles.splitHeaderRow}>
+                <Text style={styles.fieldLabel}>Pilih item yang dibayar</Text>
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.splitToggleAllButton,
+                    pressed && styles.pressedSurface,
+                  ]}
+                  onPress={handleToggleAllSplit}
+                  disabled={submitting}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    splitSummary.selectedCount === totalOrderItemCount
+                      ? 'Kosongkan pilihan item'
+                      : 'Pilih semua item'
+                  }
+                >
+                  <Text style={styles.splitToggleAllText}>
+                    {splitSummary.selectedCount === totalOrderItemCount
+                      ? 'Kosongkan'
+                      : 'Pilih Semua'}
+                  </Text>
+                </Pressable>
+              </View>
+
+              <View style={styles.splitList}>
+                {order.items.map((item) => {
+                  const selectedQty = Math.min(
+                    splitQuantities[item.id] ?? 0,
+                    item.quantity
+                  );
+                  const active = selectedQty > 0;
+
+                  return (
+                    <View
+                      key={item.id}
+                      style={[
+                        styles.splitItemRow,
+                        active && styles.splitItemRowActive,
+                      ]}
+                    >
+                      <Pressable
+                        style={({ pressed }) => [
+                          styles.splitItemInfo,
+                          pressed && styles.pressedSurface,
+                        ]}
+                        onPress={() =>
+                          handleSetSplitQty(
+                            item.id,
+                            item.quantity,
+                            selectedQty === 0 ? item.quantity : 0
+                          )
+                        }
+                        disabled={submitting}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Pilih ${item.productName}, sisa ${item.quantity}`}
+                      >
+                        <Text style={styles.splitItemName}>
+                          {item.productName}
+                        </Text>
+                        <Text style={styles.splitItemMeta}>
+                          {formatRupiah(item.unitPrice)} · Sisa {item.quantity}
+                        </Text>
+                      </Pressable>
+
+                      <View style={styles.stepper}>
+                        <Pressable
+                          style={({ pressed }) => [
+                            styles.stepperButton,
+                            pressed && styles.pressedSurface,
+                            selectedQty === 0 && styles.stepperDisabled,
+                          ]}
+                          onPress={() =>
+                            handleSetSplitQty(
+                              item.id,
+                              item.quantity,
+                              selectedQty - 1
+                            )
+                          }
+                          disabled={submitting || selectedQty === 0}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Kurangi pilihan ${item.productName}`}
+                        >
+                          <Ionicons
+                            name="remove"
+                            size={Sizes.iconInline}
+                            color={
+                              selectedQty === 0 ? colors.abu : colors.tintaInk
+                            }
+                          />
+                        </Pressable>
+
+                        <Text style={styles.stepperQty}>{selectedQty}</Text>
+
+                        <Pressable
+                          style={({ pressed }) => [
+                            styles.stepperButton,
+                            pressed && styles.pressedSurface,
+                            selectedQty >= item.quantity &&
+                              styles.stepperDisabled,
+                          ]}
+                          onPress={() =>
+                            handleSetSplitQty(
+                              item.id,
+                              item.quantity,
+                              selectedQty + 1
+                            )
+                          }
+                          disabled={submitting || selectedQty >= item.quantity}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Tambah pilihan ${item.productName}`}
+                        >
+                          <Ionicons
+                            name="add"
+                            size={Sizes.iconInline}
+                            color={
+                              selectedQty >= item.quantity
+                                ? colors.abu
+                                : colors.tintaInk
+                            }
+                          />
+                        </Pressable>
+                      </View>
+                    </View>
+                  );
+                })}
+              </View>
+            </View>
+          )}
+
           <View style={styles.card}>
-            <Text style={styles.sectionLabel}>Total tagihan</Text>
-            <Text style={styles.totalAmount}>{formatRupiah(order.total)}</Text>
+            <Text style={styles.sectionLabel}>
+              {payMode === 'split' ? 'Tagihan terpisah' : 'Total tagihan'}
+            </Text>
+            <Text style={styles.totalAmount}>{formatRupiah(payableTotal)}</Text>
             <Text style={styles.orderMeta}>
-              {order.items.reduce((sum, item) => sum + item.quantity, 0)} item
-              {order.note ? ` · ${order.note}` : ''}
+              {payMode === 'split'
+                ? `${splitSummary.selectedCount} dari ${totalOrderItemCount} item · Sisa meja ${formatRupiah(
+                    Math.max(0, order.total - payableTotal)
+                  )}`
+                : `${totalOrderItemCount} item${order.note ? ` · ${order.note}` : ''}`}
             </Text>
           </View>
 
@@ -364,18 +639,22 @@ export default function PayOrderScreen() {
                   <Pressable
                     style={[
                       styles.quickChip,
-                      cashReceived === order.total && styles.quickChipActive,
+                      cashReceived === payableTotal &&
+                        hasValidSelection &&
+                        styles.quickChipActive,
                     ]}
-                    onPress={() => applyQuickAmount(order.total)}
-                    disabled={submitting}
+                    onPress={() => applyQuickAmount(payableTotal)}
+                    disabled={submitting || !hasValidSelection}
                     hitSlop={Sizes.hitSlop}
                     accessibilityRole="button"
-                    accessibilityLabel={`Uang Pas ${formatRupiah(order.total)}`}
+                    accessibilityLabel={`Uang Pas ${formatRupiah(payableTotal)}`}
                   >
                     <Text
                       style={[
                         styles.quickChipText,
-                        cashReceived === order.total && styles.quickChipTextActive,
+                        cashReceived === payableTotal &&
+                          hasValidSelection &&
+                          styles.quickChipTextActive,
                       ]}
                     >
                       Uang Pas
@@ -383,7 +662,8 @@ export default function PayOrderScreen() {
                   </Pressable>
 
                   {QUICK_AMOUNTS.map((amount) => {
-                    const active = cashReceived === amount && amount !== order.total;
+                    const active =
+                      cashReceived === amount && amount !== payableTotal;
                     const shortLabel = `${amount / 1000}rb`;
                     return (
                       <Pressable
@@ -423,7 +703,11 @@ export default function PayOrderScreen() {
                   {isInsufficient ? 'Status pembayaran' : 'Kembalian'}
                 </Text>
 
-                {cashReceived === null ? (
+                {!hasValidSelection ? (
+                  <Text style={styles.changePlaceholder}>
+                    Pilih minimal 1 item di atas untuk bayar terpisah.
+                  </Text>
+                ) : cashReceived === null ? (
                   <Text style={styles.changePlaceholder}>
                     Masukkan atau pilih nominal uang diterima.
                   </Text>
@@ -453,20 +737,28 @@ export default function PayOrderScreen() {
               </View>
             </>
           ) : (
-            <View style={[styles.card, styles.cardSufficient]}>
+            <View style={[styles.card, hasValidSelection && styles.cardSufficient]}>
               <Text style={styles.sectionLabel}>Pembayaran QRIS</Text>
               <View style={styles.statusRow}>
                 <Ionicons
                   name="qr-code-outline"
                   size={Sizes.iconButton}
-                  color={colors.lunasInk}
+                  color={hasValidSelection ? colors.lunasInk : colors.abu}
                 />
-                <Text style={styles.changeAmount}>
-                  {formatRupiah(order.total)}
+                <Text
+                  style={
+                    hasValidSelection
+                      ? styles.changeAmount
+                      : styles.totalMutedAmount
+                  }
+                >
+                  {formatRupiah(payableTotal)}
                 </Text>
               </View>
               <Text style={styles.changePlaceholder}>
-                Pastikan pembayaran QRIS pelanggan sudah berhasil sebelum konfirmasi.
+                {hasValidSelection
+                  ? 'Pastikan pembayaran QRIS pelanggan sudah berhasil sebelum konfirmasi.'
+                  : 'Pilih minimal 1 item di atas untuk dibayar lewat QRIS.'}
               </Text>
             </View>
           )}
@@ -550,6 +842,128 @@ const createStyles = (colors: ThemeColors) =>
       ...Typography.screenTitle,
       color: colors.tintaInk,
       flex: 1,
+    },
+    modeTabs: {
+      flexDirection: 'row',
+      backgroundColor: colors.putih,
+      borderBottomWidth: Sizes.borderWidth,
+      borderBottomColor: colors.garis,
+      paddingHorizontal: Spacing.lg,
+      paddingVertical: Spacing.sm,
+      gap: Spacing.sm,
+    },
+    modeTab: {
+      flex: 1,
+      minHeight: Sizes.chipMinHeight,
+      borderRadius: Radius.button,
+      backgroundColor: colors.kertas,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.controlBorder,
+      justifyContent: 'center',
+      alignItems: 'center',
+      paddingHorizontal: Spacing.md,
+    },
+    modeTabActive: {
+      backgroundColor: colors.tinta,
+      borderColor: colors.tinta,
+    },
+    modeTabText: {
+      ...Typography.labelBold,
+      color: colors.arang,
+    },
+    modeTabTextActive: {
+      color: colors.onSolid,
+    },
+    splitCard: {
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.garis,
+      borderRadius: Radius.card,
+      padding: Spacing.lg,
+      gap: Spacing.sm,
+    },
+    splitHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: Spacing.sm,
+    },
+    splitToggleAllButton: {
+      minHeight: Sizes.touchMin,
+      paddingHorizontal: Spacing.sm,
+      borderRadius: Radius.button,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    splitToggleAllText: {
+      ...Typography.labelBold,
+      color: colors.tintaInk,
+    },
+    splitList: {
+      gap: Spacing.sm,
+    },
+    splitItemRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: colors.kertas,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.controlBorder,
+      borderRadius: Radius.card,
+      minHeight: Sizes.rowMinHeight,
+      overflow: 'hidden',
+    },
+    splitItemRowActive: {
+      borderColor: colors.kopiBorder,
+      borderWidth: Sizes.secondaryBorderWidth,
+    },
+    splitItemInfo: {
+      flex: 1,
+      minHeight: Sizes.rowMinHeight,
+      paddingHorizontal: Spacing.md,
+      paddingVertical: Spacing.sm,
+      justifyContent: 'center',
+      gap: Spacing.xs,
+    },
+    splitItemName: {
+      ...Typography.bodyBold,
+      color: colors.arang,
+    },
+    splitItemMeta: {
+      ...Typography.label,
+      color: colors.abu,
+      fontVariant: ['tabular-nums'],
+    },
+    stepper: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      paddingRight: Spacing.xs,
+      gap: Spacing.xs,
+    },
+    stepperButton: {
+      width: Sizes.touchMin,
+      height: Sizes.touchMin,
+      borderRadius: Radius.button,
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.controlBorder,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    stepperDisabled: {
+      opacity: 0.45,
+    },
+    stepperQty: {
+      ...Typography.bodyBold,
+      color: colors.arang,
+      minWidth: Sizes.stepperQtyMinWidth,
+      textAlign: 'center',
+      fontVariant: ['tabular-nums'],
+    },
+    totalMutedAmount: {
+      ...Typography.totalLarge,
+      color: colors.abu,
+      fontVariant: ['tabular-nums'],
+      flexShrink: 1,
     },
     centerState: {
       flex: 1,

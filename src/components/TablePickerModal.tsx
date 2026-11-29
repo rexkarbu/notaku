@@ -29,6 +29,7 @@ interface TablePickerModalProps {
   visible: boolean;
   currentOrderId: number | null;
   selectedTable: number | null;
+  allowOccupiedTables?: boolean;
   onSelect: (tableNumber: number | null) => void;
   onClose: () => void;
 }
@@ -50,6 +51,7 @@ export function TablePickerModal({
   visible,
   currentOrderId,
   selectedTable,
+  allowOccupiedTables = false,
   onSelect,
   onClose,
 }: TablePickerModalProps) {
@@ -170,7 +172,7 @@ export function TablePickerModal({
                   {row.map((tableNumber) => {
                     const occupant = occupiedByTable.get(tableNumber);
                     const isCurrent = selectedTable === tableNumber;
-                    const disabled = occupant !== undefined;
+                    const disabled = !allowOccupiedTables && occupant !== undefined;
 
                     return (
                       <Pressable

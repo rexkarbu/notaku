@@ -1,10 +1,12 @@
 import type {
   ActiveOrderSummary,
   DailyReport,
+  DailyRevenueBucket,
   DatabaseExecutor,
   DateRangeFilter,
   TopSellingProduct,
 } from '../types/database';
+import { getTodayLocalDate, toLocalDateKey } from '../utils/format';
 import { ORDER_SELECT, type OrderRow, mapOrder } from './orderRepository';
 
 interface TopProductRow {
@@ -69,17 +71,47 @@ export async function getDailyReport(
   let cashTransactionCount = 0;
   let qrisRevenue = 0;
   let qrisTransactionCount = 0;
+  const bucketMap = new Map<string, DailyRevenueBucket>();
 
   for (const order of paidOrders) {
     totalRevenue += order.total;
-    if (order.paymentMethod === 'qris') {
+    const isQris = order.paymentMethod === 'qris';
+    if (isQris) {
       qrisRevenue += order.total;
       qrisTransactionCount += 1;
     } else {
       cashRevenue += order.total;
       cashTransactionCount += 1;
     }
+
+    const paidDate = new Date(order.paidAt ?? order.createdAt);
+    if (!Number.isNaN(paidDate.getTime())) {
+      const localParts = getTodayLocalDate(paidDate);
+      const dateKey = toLocalDateKey(localParts);
+      const existing = bucketMap.get(dateKey);
+      if (existing) {
+        existing.revenue += order.total;
+        existing.cashRevenue += isQris ? 0 : order.total;
+        existing.qrisRevenue += isQris ? order.total : 0;
+        existing.transactionCount += 1;
+      } else {
+        bucketMap.set(dateKey, {
+          year: localParts.year,
+          month: localParts.month,
+          day: localParts.day,
+          dateKey,
+          revenue: order.total,
+          cashRevenue: isQris ? 0 : order.total,
+          qrisRevenue: isQris ? order.total : 0,
+          transactionCount: 1,
+        });
+      }
+    }
   }
+
+  const dailyBreakdown = Array.from(bucketMap.values()).sort((a, b) =>
+    b.dateKey.localeCompare(a.dateKey)
+  );
 
   const topProducts: TopSellingProduct[] = topProductRows.map((row) => ({
     productName: row.product_name,
@@ -106,6 +138,7 @@ export async function getDailyReport(
     qrisTransactionCount,
     paidTransactionCount: paidOrders.length,
     topProducts,
+    dailyBreakdown,
     paidOrders,
     unpaidOrders,
     unpaidTotal,

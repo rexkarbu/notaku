@@ -40,6 +40,16 @@ const MONTH_LONG_ID = [
   'Desember',
 ] as const;
 
+const WEEKDAY_SHORT_ID = [
+  'Min',
+  'Sen',
+  'Sel',
+  'Rab',
+  'Kam',
+  'Jum',
+  'Sab',
+] as const;
+
 export function getTodayLocalDate(now = new Date()): LocalDateParts {
   return {
     year: now.getFullYear(),
@@ -79,9 +89,83 @@ export function getLocalDayUtcRange(date: LocalDateParts): DateRangeFilter {
   };
 }
 
+export function getLastNDaysLocalRange(
+  anchorDate: LocalDateParts,
+  days: number
+): {
+  startDate: LocalDateParts;
+  endDate: LocalDateParts;
+  range: DateRangeFilter;
+} {
+  const safeDays = Math.max(1, Math.trunc(days));
+  const startDate = shiftLocalDate(anchorDate, -(safeDays - 1));
+  const afterEndDate = shiftLocalDate(anchorDate, 1);
+  const start = new Date(startDate.year, startDate.month - 1, startDate.day, 0, 0, 0, 0);
+  const end = new Date(afterEndDate.year, afterEndDate.month - 1, afterEndDate.day, 0, 0, 0, 0);
+  return {
+    startDate,
+    endDate: anchorDate,
+    range: {
+      startIso: start.toISOString(),
+      endIso: end.toISOString(),
+    },
+  };
+}
+
+export function getLocalMonthUtcRange(
+  year: number,
+  month: number
+): {
+  startDate: LocalDateParts;
+  endDate: LocalDateParts;
+  range: DateRangeFilter;
+} {
+  const daysInMonth = new Date(year, month, 0).getDate();
+  const startDate: LocalDateParts = { year, month, day: 1 };
+  const endDate: LocalDateParts = { year, month, day: daysInMonth };
+  const start = new Date(year, month - 1, 1, 0, 0, 0, 0);
+  const end = new Date(year, month, 1, 0, 0, 0, 0);
+  return {
+    startDate,
+    endDate,
+    range: {
+      startIso: start.toISOString(),
+      endIso: end.toISOString(),
+    },
+  };
+}
+
+export function toLocalDateKey(date: LocalDateParts): string {
+  const monthStr = String(date.month).padStart(2, '0');
+  const dayStr = String(date.day).padStart(2, '0');
+  return `${date.year}-${monthStr}-${dayStr}`;
+}
+
 export function formatLocalDateShort(date: LocalDateParts): string {
   const monthLabel = MONTH_SHORT_ID[date.month - 1] ?? '';
   return `${date.day} ${monthLabel} ${date.year}`;
+}
+
+export function formatLocalDateWithWeekday(date: LocalDateParts): string {
+  const jsDate = new Date(date.year, date.month - 1, date.day);
+  const weekdayLabel = WEEKDAY_SHORT_ID[jsDate.getDay()] ?? '';
+  const monthLabel = MONTH_SHORT_ID[date.month - 1] ?? '';
+  return `${weekdayLabel}, ${date.day} ${monthLabel}`;
+}
+
+export function formatDateRangeShort(
+  start: LocalDateParts,
+  end: LocalDateParts
+): string {
+  const startMonth = MONTH_SHORT_ID[start.month - 1] ?? '';
+  const endMonth = MONTH_SHORT_ID[end.month - 1] ?? '';
+  if (start.year === end.year && start.month === end.month) {
+    return `${start.day} - ${end.day} ${endMonth} ${end.year}`;
+  }
+  if (start.year === end.year) {
+    return `${start.day} ${startMonth} - ${end.day} ${endMonth} ${end.year}`;
+  }
+  return `${formatLocalDateShort(start)} - ${formatLocalDateShort(end)}`;
 }
 
 export function formatMonthYearId(year: number, month: number): string {
@@ -168,6 +252,9 @@ export function formatReceiptText(
 
   if (order.note) {
     lines.push(`Catatan : ${order.note}`);
+  }
+  if (order.updatedAt) {
+    lines.push(`Status  : Diedit (${formatDateTimeId(order.updatedAt)})`);
   }
 
   lines.push(divider);

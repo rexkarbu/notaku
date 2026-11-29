@@ -97,6 +97,15 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    version: 3,
+    up: async (db) => {
+      await db.execAsync(`
+        ALTER TABLE orders
+          ADD COLUMN updated_at TEXT;
+      `);
+    },
+  },
 ];
 
 export async function runTransaction<T>(

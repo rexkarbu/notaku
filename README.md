@@ -5,10 +5,10 @@ Aplikasi kasir Android offline-first untuk satu warkop (18 meja, Tunai dan QRIS)
 ## Fitur Utama
 
 - **Denah 18 Meja, Pesanan Baru, dan Tanpa Meja / Bawa Pulang:** Grid 3x6 untuk Meja 1 sampai 18 ditambah tombol **Pesanan Baru** untuk mencatat pesanan sebelum pelanggan menentukan meja, serta daftar **Tanpa Meja / Bawa Pulang**. Meja atau pesanan kosong yang batal dipesan tidak meninggalkan transaksi `Rp 0`.
-- **Pemesanan Cepat & Pindah Meja:** Tambah item dari katalog dengan sekali tap disertai umpan balik haptic ringan, ubah jumlah dengan stepper, pilih atau pindahkan meja kapan saja selama pesanan masih aktif, tambah catatan pelanggan, dan batalkan pesanan dengan dialog konfirmasi. Perubahan disimpan langsung ke SQLite agar aman jika aplikasi tertutup paksa.
-- **Pembayaran Tunai / QRIS dan Struk:** Pilihan **Tunai** (nominal cepat `Uang Pas`, `10rb`, `20rb`, `50rb`, `100rb` dan hitung kembalian otomatis) atau **QRIS** (nominal pas sekali tap). Struk menampilkan metode pembayaran, nama warkop yang dapat diatur, dan bisa dibagikan sebagai gambar PNG atau teks melalui share sheet Android.
+- **Pemesanan Cepat, Pindah Meja, & Gabung Meja:** Tambah item dari katalog dengan sekali tap disertai umpan balik haptic ringan, ubah jumlah dengan stepper, pilih atau pindahkan meja kapan saja selama pesanan masih aktif, gabung dua pesanan aktif saat rombongan menggabungkan meja, tambah catatan pelanggan, dan batalkan pesanan dengan dialog konfirmasi. Perubahan disimpan langsung ke SQLite agar aman jika aplikasi tertutup paksa.
+- **Pembayaran Tunai / QRIS, Bayar Terpisah (Split Bill), dan Struk:** Pilihan **Tunai** (nominal cepat `Uang Pas`, `10rb`, `20rb`, `50rb`, `100rb` dan hitung kembalian otomatis) atau **QRIS** (nominal pas sekali tap), serta tab **Bayar Terpisah** untuk membayar sebagian item sementara sisa tagihan meja tetap aktif. Struk menampilkan metode pembayaran, nama warkop yang dapat diatur, mendukung **Edit Pesanan** maupun **Hapus** pesanan selesai dengan penanda **Diedit**, dan bisa dibagikan sebagai gambar PNG atau teks melalui share sheet Android.
 - **Katalog Produk:** Tambah, ubah, dan hapus produk (harga disimpan sebagai integer rupiah), pencarian produk, filter kategori (`Kopi`, `Minuman Lain`, `Makanan`, `Rokok`, `Lainnya`), status tersedia/habis, serta seed 12 produk contoh saat inisialisasi awal.
-- **Laporan Harian:** Filter tanggal berdasarkan zona waktu perangkat (`Hari ini`, `Kemarin`, atau pilih tanggal), total penjualan hanya dari pesanan berstatus `paid`, rincian terpisah **Tunai (laci)** vs **QRIS (rekening)**, daftar produk terlaris berdasarkan jumlah terjual, daftar terpisah pesanan `active` yang belum dibayar, dan pratinjau ulang struk transaksi lunas.
+- **Laporan Harian, 7 Hari, dan Bulanan:** Tab laporan **Harian** (`Hari ini`, `Kemarin`, atau pilih tanggal), **7 Hari** (ringkasan 7 hari terakhir), dan **Bulanan** (per bulan kalender). Menampilkan total omzet (hanya pesanan `paid`), rincian terpisah **Tunai (laci)** vs **QRIS (rekening)**, rincian per hari yang bisa ditap ke detail tanggal, produk terlaris, pesanan `active` yang belum dibayar, dan pratinjau ulang struk.
 - **Mode Malam (Tema Gelap):** Mengikuti tema sistem perangkat atau diubah manual sekali tap lewat tombol di header layar utama (tersimpan persisten) menggunakan palet gelap sesuai `docs/DESIGN.md` dengan kartu struk tetap putih.
 
 ## Struktur Folder
@@ -29,15 +29,16 @@ Notaku/
 │   │   ├── index.tsx         # Layar utama: denah 18 meja & Bawa Pulang
 │   │   ├── orders/
 │   │   │   ├── [id].tsx      # Layar pesanan & rincian item
+│   │   │   ├── edit-paid.tsx # Edit item, meja, catatan, dan pembayaran pesanan selesai
 │   │   │   ├── pay.tsx       # Layar pembayaran Tunai & QRIS
-│   │   │   ├── receipt.tsx   # Layar struk & bagikan gambar/teks
+│   │   │   ├── receipt.tsx   # Layar struk, hapus/edit transaksi selesai, & bagikan
 │   │   │   └── takeaway.tsx  # Daftar pesanan Bawa Pulang aktif
 │   │   ├── products/
 │   │   │   ├── index.tsx     # Daftar katalog produk
 │   │   │   └── form.tsx      # Form tambah/ubah/hapus produk
 │   │   └── reports/
 │   │       └── index.tsx     # Layar laporan penjualan harian
-│   ├── components/           # ConfirmDialog, DatePickerModal & TablePickerModal
+│   ├── components/           # ConfirmDialog, DatePickerModal, MergeOrderModal & TablePickerModal
 │   ├── constants/            # Palet terang/gelap, tipografi, jarak, radius, dan ukuran
 │   ├── context/ThemeContext.tsx # State & persistensi Mode Terang / Mode Malam
 │   ├── db/                   # Koneksi SQLite, skema migrasi, dan seed produk
@@ -71,7 +72,7 @@ npx expo start --tunnel
 ## Pemeriksaan dan Unit Test
 
 ```bash
-npm test          # Menjalankan 12 unit test (schema, migrasi, Tunai/QRIS, pindah meja, laporan, format, tema gelap)
+npm test          # Menjalankan 16 unit test (schema, migrasi, Tunai/QRIS, split bill, gabung meja, edit/hapus transaksi lunas, laporan periode, tema gelap)
 npm run typecheck # Pemeriksaan tipe TypeScript (tsc --noEmit)
 npm run doctor    # Validasi konfigurasi Expo SDK 58 (expo-doctor)
 ```

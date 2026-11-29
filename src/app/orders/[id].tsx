@@ -18,6 +18,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { MergeOrderModal } from '@/components/MergeOrderModal';
 import { TablePickerModal } from '@/components/TablePickerModal';
 import {
   PRODUCT_CATEGORIES,
@@ -36,12 +37,19 @@ import {
   getActiveOrderByTable,
   getOrderById,
   listProducts,
+  mergeOrders,
   removeOrderItem,
   updateOrderItemQuantity,
   updateOrderNote,
   updateOrderTable,
 } from '@/repositories';
-import type { OrderItem, OrderStatus, OrderWithItems, Product } from '@/types/database';
+import type {
+  ActiveOrderSummary,
+  OrderItem,
+  OrderStatus,
+  OrderWithItems,
+  Product,
+} from '@/types/database';
 import { formatFriendlyError, setFlashMessage } from '@/utils/feedback';
 import { formatRupiah } from '@/utils/format';
 import { triggerLightHaptic } from '@/utils/haptics';
@@ -93,6 +101,10 @@ export default function OrderScreen() {
   const [noteInput, setNoteInput] = useState('');
 
   const [tablePickerOpen, setTablePickerOpen] = useState(false);
+  const [mergePickerOpen, setMergePickerOpen] = useState(false);
+  const [pendingMergeSource, setPendingMergeSource] =
+    useState<ActiveOrderSummary | null>(null);
+  const [merging, setMerging] = useState(false);
   const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [savingOrder, setSavingOrder] = useState(false);
@@ -181,6 +193,7 @@ export default function OrderScreen() {
         paymentMethod: null,
         createdAt: new Date().toISOString(),
         paidAt: null,
+        updatedAt: null,
         cashReceived: null,
         changeAmount: null,
         total: 0,
@@ -460,6 +473,41 @@ export default function OrderScreen() {
       );
     } finally {
       setCancelling(false);
+    }
+  };
+
+  const handleConfirmMerge = async () => {
+    const activeId = persistedOrderIdRef.current;
+    if (activeId === null || !pendingMergeSource) {
+      setPendingMergeSource(null);
+      return;
+    }
+
+    setMerging(true);
+    setActionError(null);
+    try {
+      await flushNoteSave();
+      await enqueueMutation(async () => {
+        const merged = await mergeOrders(
+          db,
+          activeId,
+          pendingMergeSource.orderId
+        );
+        const nextNote = merged.note ?? '';
+        setOrder(merged);
+        setNoteInput(nextNote);
+        lastSavedNoteRef.current = nextNote;
+        latestNoteRef.current = nextNote;
+      });
+      void triggerLightHaptic();
+      setPendingMergeSource(null);
+    } catch (err) {
+      setPendingMergeSource(null);
+      setActionError(
+        formatFriendlyError(err, 'Gagal menggabung pesanan. Coba lagi.')
+      );
+    } finally {
+      setMerging(false);
     }
   };
 
@@ -1048,6 +1096,27 @@ export default function OrderScreen() {
                   </Text>
                 </View>
               </Pressable>
+
+              {order.id > 0 && (
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.mergeButton,
+                    pressed && styles.pressedSurface,
+                  ]}
+                  onPress={() => setMergePickerOpen(true)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Gabung dengan pesanan lain"
+                >
+                  <Ionicons
+                    name="git-merge-outline"
+                    size={Sizes.iconInline}
+                    color={colors.tintaInk}
+                  />
+                  <Text style={styles.mergeButtonText}>
+                    Gabung dengan pesanan lain
+                  </Text>
+                </Pressable>
+              )}
             </View>
 
             <View style={styles.noteCard}>
@@ -1244,6 +1313,33 @@ export default function OrderScreen() {
         selectedTable={order.tableNumber}
         onSelect={handleSelectTable}
         onClose={() => setTablePickerOpen(false)}
+      />
+
+      <MergeOrderModal
+        visible={mergePickerOpen}
+        currentOrderId={order.id > 0 ? order.id : null}
+        currentOrderLabel={orderTitle}
+        onSelectSource={(source) => setPendingMergeSource(source)}
+        onClose={() => setMergePickerOpen(false)}
+      />
+
+      <ConfirmDialog
+        visible={pendingMergeSource !== null}
+        title="Gabung pesanan?"
+        message={
+          pendingMergeSource
+            ? `Semua item dari ${
+                pendingMergeSource.tableNumber !== null
+                  ? `Meja ${pendingMergeSource.tableNumber}`
+                  : `Tanpa Meja #${pendingMergeSource.orderId}`
+              } (${formatRupiah(pendingMergeSource.total)}) dipindahkan ke ${orderTitle}.`
+            : ''
+        }
+        confirmLabel="Gabung"
+        cancelLabel="Batal"
+        loading={merging}
+        onCancel={() => setPendingMergeSource(null)}
+        onConfirm={() => void handleConfirmMerge()}
       />
 
       <ConfirmDialog
@@ -1582,6 +1678,22 @@ const createStyles = (colors: ThemeColors) =>
       flexShrink: 0,
     },
     tableAssignActionText: {
+      ...Typography.labelBold,
+      color: colors.tintaInk,
+    },
+    mergeButton: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.tintaInk,
+      borderRadius: Radius.button,
+      minHeight: Sizes.touchMin,
+      paddingHorizontal: Spacing.md,
+      gap: Spacing.sm,
+    },
+    mergeButtonText: {
       ...Typography.labelBold,
       color: colors.tintaInk,
     },

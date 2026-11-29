@@ -10,8 +10,11 @@ import type {
   OrderStatus,
   OrderWithItems,
   PayOrderInput,
+  PaySplitBillInput,
+  PaySplitBillResult,
   PaymentMethod,
   SQLiteParam,
+  UpdatePaidOrderInput,
 } from '../types/database';
 import {
   assertIntegerRupiah,
@@ -29,6 +32,7 @@ export interface OrderRow {
   payment_method: PaymentMethod | null;
   created_at: string;
   paid_at: string | null;
+  updated_at: string | null;
   total: number;
   cash_received: number | null;
   change_amount: number | null;
@@ -61,6 +65,7 @@ export function mapOrder(row: OrderRow): Order {
     paymentMethod: row.payment_method ?? null,
     createdAt: row.created_at,
     paidAt: row.paid_at,
+    updatedAt: row.updated_at ?? null,
     total: row.total,
     cashReceived: row.cash_received,
     changeAmount: row.change_amount,
@@ -79,7 +84,7 @@ function mapOrderItem(row: OrderItemRow): OrderItem {
 }
 
 export const ORDER_SELECT = `
-  SELECT id, table_number, note, status, payment_method, created_at, paid_at, total, cash_received, change_amount
+  SELECT id, table_number, note, status, payment_method, created_at, paid_at, updated_at, total, cash_received, change_amount
   FROM orders
 `;
 
@@ -363,6 +368,66 @@ export async function updateOrderTable(
   });
 }
 
+async function upsertOrderItemLine(
+  db: DatabaseExecutor,
+  orderId: number,
+  item: {
+    productId: number | null;
+    productName: string;
+    unitPrice: number;
+    quantity: number;
+  }
+): Promise<void> {
+  // Match copied snapshot fields so distinct historical prices stay separate; IS handles NULL product_id cleanly.
+  const existingItem = await db.getFirstAsync<{ id: number }>(
+    `SELECT id FROM order_items
+     WHERE order_id = ? AND product_id IS ? AND product_name = ? AND unit_price = ?`,
+    [orderId, item.productId, item.productName, item.unitPrice]
+  );
+
+  if (existingItem) {
+    await db.runAsync('UPDATE order_items SET quantity = quantity + ? WHERE id = ?', [
+      item.quantity,
+      existingItem.id,
+    ]);
+  } else {
+    await db.runAsync(
+      `INSERT INTO order_items (order_id, product_id, product_name, unit_price, quantity)
+       VALUES (?, ?, ?, ?, ?)`,
+      [orderId, item.productId, item.productName, item.unitPrice, item.quantity]
+    );
+  }
+}
+
+function resolvePaymentAmounts(
+  paymentMethod: PaymentMethod,
+  totalAmount: number,
+  cashReceivedInput?: number
+): { receivedAmount: number; changeAmount: number } {
+  if (paymentMethod === 'qris') {
+    const receivedAmount =
+      cashReceivedInput !== undefined
+        ? assertIntegerRupiah(cashReceivedInput, 'Nominal QRIS')
+        : totalAmount;
+    if (receivedAmount !== totalAmount) {
+      throw new Error('Nominal QRIS harus sama persis dengan total pesanan.');
+    }
+    return { receivedAmount, changeAmount: 0 };
+  }
+
+  if (cashReceivedInput === undefined) {
+    throw new Error('Uang diterima harus diisi untuk pembayaran tunai.');
+  }
+  const receivedAmount = assertIntegerRupiah(cashReceivedInput, 'Uang diterima');
+  if (receivedAmount < totalAmount) {
+    throw new Error('Uang diterima kurang dari total pesanan.');
+  }
+  return {
+    receivedAmount,
+    changeAmount: receivedAmount - totalAmount,
+  };
+}
+
 export async function addOrderItem(
   db: DatabaseSession,
   orderId: number,
@@ -390,25 +455,12 @@ export async function addOrderItem(
       throw new Error('Produk sedang habis dan tidak dapat ditambahkan.');
     }
 
-    // Match copied snapshot fields so a mid-order catalog price change creates a distinct line item.
-    const existingItem = await tx.getFirstAsync<{ id: number }>(
-      `SELECT id FROM order_items
-       WHERE order_id = ? AND product_id = ? AND product_name = ? AND unit_price = ?`,
-      [validOrderId, product.id, product.name, product.price]
-    );
-
-    if (existingItem) {
-      await tx.runAsync('UPDATE order_items SET quantity = quantity + ? WHERE id = ?', [
-        validQuantity,
-        existingItem.id,
-      ]);
-    } else {
-      await tx.runAsync(
-        `INSERT INTO order_items (order_id, product_id, product_name, unit_price, quantity)
-         VALUES (?, ?, ?, ?, ?)`,
-        [validOrderId, product.id, product.name, product.price, validQuantity]
-      );
-    }
+    await upsertOrderItemLine(tx, validOrderId, {
+      productId: product.id,
+      productName: product.name,
+      unitPrice: product.price,
+      quantity: validQuantity,
+    });
 
     await recalculateOrderTotal(tx, validOrderId);
 
@@ -467,6 +519,37 @@ export async function removeOrderItem(
   return updateOrderItemQuantity(db, orderId, orderItemId, 0);
 }
 
+async function finalizeFullOrderPayment(
+  tx: DatabaseExecutor,
+  order: OrderWithItems,
+  paymentMethod: PaymentMethod,
+  paidAt: string,
+  cashReceivedInput?: number
+): Promise<OrderWithItems> {
+  const computedTotal = order.items.reduce(
+    (sum, item) => sum + item.unitPrice * item.quantity,
+    0
+  );
+  const { receivedAmount, changeAmount } = resolvePaymentAmounts(
+    paymentMethod,
+    computedTotal,
+    cashReceivedInput
+  );
+
+  await tx.runAsync(
+    `UPDATE orders
+     SET status = 'paid', payment_method = ?, total = ?, paid_at = ?, cash_received = ?, change_amount = ?
+     WHERE id = ? AND status = 'active'`,
+    [paymentMethod, computedTotal, paidAt, receivedAmount, changeAmount, order.id]
+  );
+
+  const updated = await fetchOrderWithItems(tx, order.id);
+  if (!updated) {
+    throw new Error('Pesanan tidak ditemukan.');
+  }
+  return updated;
+}
+
 export async function payOrder(
   db: DatabaseSession,
   orderId: number,
@@ -491,36 +574,287 @@ export async function payOrder(
       throw new Error('Pesanan kosong tidak dapat dibayar.');
     }
 
-    const computedTotal = order.items.reduce(
-      (sum, item) => sum + item.unitPrice * item.quantity,
-      0
+    return finalizeFullOrderPayment(
+      tx,
+      order,
+      paymentMethod,
+      paidAt,
+      input.cashReceived
+    );
+  });
+}
+
+export async function mergeOrders(
+  db: DatabaseSession,
+  targetOrderId: number,
+  sourceOrderId: number
+): Promise<OrderWithItems> {
+  const validTargetId = assertPositiveInteger(targetOrderId, 'ID pesanan tujuan');
+  const validSourceId = assertPositiveInteger(sourceOrderId, 'ID pesanan asal');
+  if (validTargetId === validSourceId) {
+    throw new Error('Pilih pesanan lain untuk digabung.');
+  }
+
+  return runTransaction(db, async (tx) => {
+    const targetRow = await fetchActiveOrderRow(tx, validTargetId);
+    const sourceOrder = await fetchOrderWithItems(tx, validSourceId);
+    if (!sourceOrder) {
+      throw new Error('Pesanan asal tidak ditemukan.');
+    }
+    if (sourceOrder.status !== 'active') {
+      throw new Error('Pesanan asal sudah ditutup dan tidak dapat digabung.');
+    }
+
+    for (const item of sourceOrder.items) {
+      await upsertOrderItemLine(tx, validTargetId, {
+        productId: item.productId,
+        productName: item.productName,
+        unitPrice: item.unitPrice,
+        quantity: item.quantity,
+      });
+    }
+
+    const targetNote = normalizeNote(targetRow.note);
+    const sourceNote = normalizeNote(sourceOrder.note);
+    let mergedNote = targetNote;
+    if (!targetNote && sourceNote) {
+      mergedNote = sourceNote;
+    } else if (targetNote && sourceNote && targetNote !== sourceNote) {
+      mergedNote = `${targetNote}, ${sourceNote}`.slice(0, 120);
+    }
+
+    await tx.runAsync('UPDATE orders SET note = ? WHERE id = ? AND status = ?', [
+      mergedNote,
+      validTargetId,
+      'active',
+    ]);
+
+    await tx.runAsync("DELETE FROM orders WHERE id = ? AND status = 'active'", [
+      validSourceId,
+    ]);
+
+    await recalculateOrderTotal(tx, validTargetId);
+
+    const updated = await fetchOrderWithItems(tx, validTargetId);
+    if (!updated) {
+      throw new Error('Pesanan tidak ditemukan.');
+    }
+    return updated;
+  });
+}
+
+export async function payPartialOrder(
+  db: DatabaseSession,
+  sourceOrderId: number,
+  input: PaySplitBillInput
+): Promise<PaySplitBillResult> {
+  const validOrderId = assertPositiveInteger(sourceOrderId, 'ID pesanan');
+  const paymentMethod: PaymentMethod = input.paymentMethod ?? 'cash';
+  if (paymentMethod !== 'cash' && paymentMethod !== 'qris') {
+    throw new Error('Metode pembayaran harus Tunai atau QRIS.');
+  }
+  const paidAt = input.paidAt ?? new Date().toISOString();
+
+  if (!Array.isArray(input.items) || input.items.length === 0) {
+    throw new Error('Pilih minimal 1 item untuk dibayar.');
+  }
+
+  const selectedQtyByItemId = new Map<number, number>();
+  for (const selection of input.items) {
+    const itemId = assertPositiveInteger(selection.orderItemId, 'ID item pesanan');
+    const qty = assertPositiveInteger(selection.quantity, 'Jumlah item dibayar');
+    if (selectedQtyByItemId.has(itemId)) {
+      throw new Error('Item duplikat dalam pilihan bayar terpisah.');
+    }
+    selectedQtyByItemId.set(itemId, qty);
+  }
+
+  return runTransaction(db, async (tx) => {
+    const sourceOrder = await fetchOrderWithItems(tx, validOrderId);
+    if (!sourceOrder) {
+      throw new Error('Pesanan tidak ditemukan.');
+    }
+    if (sourceOrder.status !== 'active') {
+      throw new Error('Pesanan sudah ditutup dan tidak dapat dibayar.');
+    }
+    if (sourceOrder.items.length === 0) {
+      throw new Error('Pesanan kosong tidak dapat dibayar.');
+    }
+
+    const itemById = new Map(sourceOrder.items.map((item) => [item.id, item]));
+    const selectedLines: { sourceItem: OrderItem; quantity: number }[] = [];
+
+    for (const [itemId, qty] of selectedQtyByItemId.entries()) {
+      const sourceItem = itemById.get(itemId);
+      if (!sourceItem) {
+        throw new Error('Item pesanan tidak ditemukan.');
+      }
+      if (qty > sourceItem.quantity) {
+        throw new Error(`Jumlah ${sourceItem.productName} melebihi sisa pesanan.`);
+      }
+      selectedLines.push({ sourceItem, quantity: qty });
+    }
+
+    const isPayingAll = sourceOrder.items.every(
+      (item) => selectedQtyByItemId.get(item.id) === item.quantity
     );
 
-    let receivedAmount: number;
-    if (paymentMethod === 'qris') {
-      receivedAmount =
-        input.cashReceived !== undefined
-          ? assertIntegerRupiah(input.cashReceived, 'Nominal QRIS')
-          : computedTotal;
-      if (receivedAmount !== computedTotal) {
-        throw new Error('Nominal QRIS harus sama persis dengan total pesanan.');
-      }
-    } else {
-      if (input.cashReceived === undefined) {
-        throw new Error('Uang diterima harus diisi untuk pembayaran tunai.');
-      }
-      receivedAmount = assertIntegerRupiah(input.cashReceived, 'Uang diterima');
-      if (receivedAmount < computedTotal) {
-        throw new Error('Uang diterima kurang dari total pesanan.');
+    if (isPayingAll) {
+      const paidOrder = await finalizeFullOrderPayment(
+        tx,
+        sourceOrder,
+        paymentMethod,
+        paidAt,
+        input.cashReceived
+      );
+      return { paidOrder, remainingOrder: null };
+    }
+
+    const splitTotal = selectedLines.reduce(
+      (sum, entry) => sum + entry.sourceItem.unitPrice * entry.quantity,
+      0
+    );
+    const { receivedAmount, changeAmount } = resolvePaymentAmounts(
+      paymentMethod,
+      splitTotal,
+      input.cashReceived
+    );
+
+    const splitNote = sourceOrder.note
+      ? `${sourceOrder.note} (Terpisah)`.slice(0, 120)
+      : 'Bayar terpisah';
+
+    const insertResult = await tx.runAsync(
+      `INSERT INTO orders (
+         table_number, note, status, payment_method, created_at, paid_at, total, cash_received, change_amount
+       ) VALUES (?, ?, 'paid', ?, ?, ?, ?, ?, ?)`,
+      [
+        sourceOrder.tableNumber,
+        splitNote,
+        paymentMethod,
+        sourceOrder.createdAt,
+        paidAt,
+        splitTotal,
+        receivedAmount,
+        changeAmount,
+      ]
+    );
+
+    const newPaidOrderId = insertResult.lastInsertRowId;
+    for (const entry of selectedLines) {
+      await tx.runAsync(
+        `INSERT INTO order_items (order_id, product_id, product_name, unit_price, quantity)
+         VALUES (?, ?, ?, ?, ?)`,
+        [
+          newPaidOrderId,
+          entry.sourceItem.productId,
+          entry.sourceItem.productName,
+          entry.sourceItem.unitPrice,
+          entry.quantity,
+        ]
+      );
+
+      if (entry.quantity === entry.sourceItem.quantity) {
+        await tx.runAsync('DELETE FROM order_items WHERE id = ? AND order_id = ?', [
+          entry.sourceItem.id,
+          validOrderId,
+        ]);
+      } else {
+        await tx.runAsync(
+          'UPDATE order_items SET quantity = quantity - ? WHERE id = ? AND order_id = ?',
+          [entry.quantity, entry.sourceItem.id, validOrderId]
+        );
       }
     }
 
-    const changeAmount = receivedAmount - computedTotal;
+    await recalculateOrderTotal(tx, validOrderId);
+
+    const [paidOrder, remainingOrder] = await Promise.all([
+      fetchOrderWithItems(tx, newPaidOrderId),
+      fetchOrderWithItems(tx, validOrderId),
+    ]);
+    if (!paidOrder || !remainingOrder) {
+      throw new Error('Gagal memproses pembayaran terpisah.');
+    }
+    return { paidOrder, remainingOrder };
+  });
+}
+
+export async function updatePaidOrder(
+  db: DatabaseSession,
+  orderId: number,
+  input: UpdatePaidOrderInput
+): Promise<OrderWithItems> {
+  const validOrderId = assertPositiveInteger(orderId, 'ID pesanan');
+  const tableNumber = assertValidTableNumber(input.tableNumber);
+  const note = normalizeNote(input.note);
+  const paymentMethod = input.paymentMethod;
+  if (paymentMethod !== 'cash' && paymentMethod !== 'qris') {
+    throw new Error('Metode pembayaran harus Tunai atau QRIS.');
+  }
+
+  if (!Array.isArray(input.items) || input.items.length === 0) {
+    throw new Error(
+      'Pesanan selesai harus memiliki minimal 1 item. Gunakan hapus pesanan jika ingin membatalkan transaksi.'
+    );
+  }
+
+  const normalizedItems = input.items.map((item) => {
+    const productName = item.productName.trim();
+    if (!productName) {
+      throw new Error('Nama item pesanan tidak boleh kosong.');
+    }
+    const productId =
+      item.productId !== null ? assertPositiveInteger(item.productId, 'ID produk') : null;
+    const unitPrice = assertIntegerRupiah(item.unitPrice, 'Harga item');
+    const quantity = assertPositiveInteger(item.quantity, 'Jumlah item');
+    return {
+      productId,
+      productName,
+      unitPrice,
+      quantity,
+    };
+  });
+
+  const computedTotal = normalizedItems.reduce(
+    (sum, item) => sum + item.unitPrice * item.quantity,
+    0
+  );
+  const { receivedAmount, changeAmount } = resolvePaymentAmounts(
+    paymentMethod,
+    computedTotal,
+    input.cashReceived
+  );
+  const updatedAt = input.updatedAt ?? new Date().toISOString();
+
+  return runTransaction(db, async (tx) => {
+    const existing = await fetchOrderRow(tx, validOrderId);
+    if (!existing) {
+      throw new Error('Pesanan tidak ditemukan.');
+    }
+    if (existing.status !== 'paid') {
+      throw new Error('Hanya pesanan selesai yang dapat diedit di sini.');
+    }
+
+    await tx.runAsync('DELETE FROM order_items WHERE order_id = ?', [validOrderId]);
+    for (const item of normalizedItems) {
+      await upsertOrderItemLine(tx, validOrderId, item);
+    }
+
     await tx.runAsync(
       `UPDATE orders
-       SET status = 'paid', payment_method = ?, total = ?, paid_at = ?, cash_received = ?, change_amount = ?
-       WHERE id = ? AND status = 'active'`,
-      [paymentMethod, computedTotal, paidAt, receivedAmount, changeAmount, validOrderId]
+       SET table_number = ?, note = ?, payment_method = ?, total = ?, cash_received = ?, change_amount = ?, updated_at = ?
+       WHERE id = ? AND status = 'paid'`,
+      [
+        tableNumber,
+        note,
+        paymentMethod,
+        computedTotal,
+        receivedAmount,
+        changeAmount,
+        updatedAt,
+        validOrderId,
+      ]
     );
 
     const updated = await fetchOrderWithItems(tx, validOrderId);

@@ -61,6 +61,7 @@ export interface Order {
   paymentMethod: PaymentMethod | null;
   createdAt: string;
   paidAt: string | null;
+  updatedAt: string | null;
   total: number;
   cashReceived: number | null;
   changeAmount: number | null;
@@ -109,6 +110,39 @@ export interface PayOrderInput {
   paidAt?: string;
 }
 
+export interface SplitBillSelection {
+  orderItemId: number;
+  quantity: number;
+}
+
+export interface PaySplitBillInput {
+  items: SplitBillSelection[];
+  cashReceived?: number;
+  paymentMethod?: PaymentMethod;
+  paidAt?: string;
+}
+
+export interface PaySplitBillResult {
+  paidOrder: OrderWithItems;
+  remainingOrder: OrderWithItems | null;
+}
+
+export interface UpdatePaidOrderItemInput {
+  productId: number | null;
+  productName: string;
+  unitPrice: number;
+  quantity: number;
+}
+
+export interface UpdatePaidOrderInput {
+  tableNumber: number | null;
+  note?: string | null;
+  paymentMethod: PaymentMethod;
+  cashReceived?: number;
+  items: UpdatePaidOrderItemInput[];
+  updatedAt?: string;
+}
+
 export interface DateRangeFilter {
   startIso: string;
   endIso: string;
@@ -120,6 +154,19 @@ export interface TopSellingProduct {
   revenue: number;
 }
 
+export type ReportPeriodMode = 'daily' | 'weekly' | 'monthly';
+
+export interface DailyRevenueBucket {
+  year: number;
+  month: number;
+  day: number;
+  dateKey: string;
+  revenue: number;
+  cashRevenue: number;
+  qrisRevenue: number;
+  transactionCount: number;
+}
+
 export interface DailyReport {
   totalRevenue: number;
   cashRevenue: number;
@@ -128,6 +175,7 @@ export interface DailyReport {
   qrisTransactionCount: number;
   paidTransactionCount: number;
   topProducts: TopSellingProduct[];
+  dailyBreakdown: DailyRevenueBucket[];
   paidOrders: Order[];
   unpaidOrders: ActiveOrderSummary[];
   unpaidTotal: number;

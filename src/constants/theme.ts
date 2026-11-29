@@ -136,6 +136,7 @@ export const Sizes = {
   tableTileMinHeight: 88,
   chipMinHeight: 40,
   calendarCellMinHeight: 44,
+  progressBarHeight: 6,
   fabSize: 56,
   borderWidth: 1,
   secondaryBorderWidth: 1.5,

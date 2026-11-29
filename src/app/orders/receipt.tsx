@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import * as Sharing from 'expo-sharing';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -17,6 +17,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import ViewShot, { type ViewShotRef } from 'react-native-view-shot';
 
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import {
   Radius,
   ReceiptTypography,
@@ -27,9 +28,13 @@ import {
   Typography,
 } from '@/constants/theme';
 import { useTheme } from '@/context/ThemeContext';
-import { getOrderById } from '@/repositories';
+import { deleteOrder, getOrderById } from '@/repositories';
 import type { OrderWithItems } from '@/types/database';
-import { formatFriendlyError, setFlashMessage } from '@/utils/feedback';
+import {
+  consumeFlashMessage,
+  formatFriendlyError,
+  setFlashMessage,
+} from '@/utils/feedback';
 import {
   formatDateTimeId,
   formatPaymentMethodLabel,
@@ -72,6 +77,10 @@ export default function ReceiptScreen() {
   const [nameInput, setNameInput] = useState('');
   const [nameError, setNameError] = useState<string | null>(null);
   const [savingName, setSavingName] = useState(false);
+  const [flashMessage, setFlashMessageState] = useState<string | null>(null);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     if (orderId === null) {
@@ -101,9 +110,23 @@ export default function ReceiptScreen() {
     }
   }, [db, orderId]);
 
+  useFocusEffect(
+    useCallback(() => {
+      const pending = consumeFlashMessage();
+      if (pending) {
+        setFlashMessageState(pending);
+      }
+      void loadData();
+    }, [loadData])
+  );
+
   useEffect(() => {
-    void loadData();
-  }, [loadData]);
+    if (!flashMessage) {
+      return;
+    }
+    const timer = setTimeout(() => setFlashMessageState(null), 2500);
+    return () => clearTimeout(timer);
+  }, [flashMessage]);
 
   const handleOpenEditName = () => {
     setNameInput(warkopName);
@@ -179,6 +202,47 @@ export default function ReceiptScreen() {
     }
     setFlashMessage('Pembayaran selesai');
     router.replace('/');
+  };
+
+  const handleEditOrder = () => {
+    if (!order) {
+      return;
+    }
+    setDeleteError(null);
+    router.push({
+      pathname: '/orders/edit-paid',
+      params: { id: String(order.id) },
+    });
+  };
+
+  const handleConfirmDeleteOrder = async () => {
+    if (!order || deleting) {
+      return;
+    }
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      const deleted = await deleteOrder(db, order.id);
+      if (!deleted) {
+        setDeleteError('Pesanan sudah tidak ada.');
+        setDeleteConfirmOpen(false);
+        return;
+      }
+      setDeleteConfirmOpen(false);
+      setFlashMessage('Pesanan dihapus');
+      if (isFromReport && router.canGoBack()) {
+        router.back();
+        return;
+      }
+      router.replace('/');
+    } catch (err) {
+      setDeleteError(
+        formatFriendlyError(err, 'Gagal menghapus pesanan. Coba lagi.')
+      );
+      setDeleteConfirmOpen(false);
+    } finally {
+      setDeleting(false);
+    }
   };
 
   if (loading) {
@@ -282,6 +346,30 @@ export default function ReceiptScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
+        {flashMessage && (
+          <View style={styles.flashBanner}>
+            <Ionicons
+              name="checkmark-circle-outline"
+              size={Sizes.iconInline}
+              color={colors.toastText}
+            />
+            <Text style={styles.flashBannerText}>{flashMessage}</Text>
+          </View>
+        )}
+
+        {order.updatedAt && (
+          <View style={styles.editedBanner}>
+            <Ionicons
+              name="create-outline"
+              size={Sizes.iconInline}
+              color={colors.onKopi}
+            />
+            <Text style={styles.editedBannerText}>
+              Pesanan pernah diedit · {formatDateTimeId(order.updatedAt)}
+            </Text>
+          </View>
+        )}
+
         <ViewShot
           ref={receiptShotRef}
           style={styles.receiptCard}
@@ -299,6 +387,11 @@ export default function ReceiptScreen() {
           </Text>
           {order.note ? (
             <Text style={styles.receiptMeta}>Catatan: {order.note}</Text>
+          ) : null}
+          {order.updatedAt ? (
+            <Text style={styles.receiptMeta}>
+              Status: Diedit ({formatDateTimeId(order.updatedAt)})
+            </Text>
           ) : null}
 
           <Text style={styles.receiptDivider}>{RECEIPT_DIVIDER}</Text>
@@ -367,6 +460,58 @@ export default function ReceiptScreen() {
             <Text style={styles.errorBannerText}>{shareError}</Text>
           </View>
         )}
+
+        {deleteError && (
+          <View style={styles.errorBanner}>
+            <Ionicons
+              name="alert-circle-outline"
+              size={Sizes.iconInline}
+              color={colors.batalInk}
+            />
+            <Text style={styles.errorBannerText}>{deleteError}</Text>
+          </View>
+        )}
+
+        <View style={styles.receiptActionsRow}>
+          <Pressable
+            style={({ pressed }) => [
+              styles.editOrderButton,
+              pressed && styles.pressedSurface,
+            ]}
+            onPress={handleEditOrder}
+            disabled={deleting}
+            accessibilityRole="button"
+            accessibilityLabel="Edit pesanan ini"
+          >
+            <Ionicons
+              name="create-outline"
+              size={Sizes.iconInline}
+              color={colors.tintaInk}
+            />
+            <Text style={styles.editOrderButtonText}>Edit Pesanan</Text>
+          </Pressable>
+
+          <Pressable
+            style={({ pressed }) => [
+              styles.deleteOrderButton,
+              pressed && styles.pressedSurface,
+            ]}
+            onPress={() => {
+              setDeleteError(null);
+              setDeleteConfirmOpen(true);
+            }}
+            disabled={deleting}
+            accessibilityRole="button"
+            accessibilityLabel="Hapus pesanan selesai"
+          >
+            <Ionicons
+              name="trash-outline"
+              size={Sizes.iconInline}
+              color={colors.batalInk}
+            />
+            <Text style={styles.deleteOrderButtonText}>Hapus</Text>
+          </Pressable>
+        </View>
       </ScrollView>
 
       <View
@@ -554,6 +699,17 @@ export default function ReceiptScreen() {
           </Pressable>
         </Pressable>
       </Modal>
+
+      <ConfirmDialog
+        visible={deleteConfirmOpen}
+        title="Hapus pesanan ini?"
+        message={`Transaksi ${targetLabel} senilai ${formatRupiah(order.total)} akan dihapus permanen dan omzet di laporan ikut berkurang.`}
+        confirmLabel={deleting ? 'Menghapus...' : 'Hapus'}
+        destructive
+        loading={deleting}
+        onConfirm={() => void handleConfirmDeleteOrder()}
+        onCancel={() => setDeleteConfirmOpen(false)}
+      />
     </View>
   );
 }
@@ -627,6 +783,77 @@ const createStyles = (colors: ThemeColors, shadow: ThemeShadow) =>
       padding: Spacing.lg,
       alignItems: 'center',
       gap: Spacing.lg,
+    },
+    flashBanner: {
+      width: '100%',
+      maxWidth: Sizes.receiptMaxWidth,
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: colors.toastBg,
+      borderRadius: Radius.card,
+      padding: Spacing.md,
+      gap: Spacing.sm,
+    },
+    flashBannerText: {
+      ...Typography.bodyBold,
+      color: colors.toastText,
+      flex: 1,
+    },
+    editedBanner: {
+      width: '100%',
+      maxWidth: Sizes.receiptMaxWidth,
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: colors.kopi,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.kopiBorder,
+      borderRadius: Radius.card,
+      padding: Spacing.md,
+      gap: Spacing.sm,
+    },
+    editedBannerText: {
+      ...Typography.labelBold,
+      color: colors.onKopi,
+      flex: 1,
+    },
+    receiptActionsRow: {
+      width: '100%',
+      maxWidth: Sizes.receiptMaxWidth,
+      flexDirection: 'row',
+      gap: Spacing.sm,
+    },
+    editOrderButton: {
+      flex: 1,
+      flexDirection: 'row',
+      minHeight: Sizes.touchMin,
+      borderRadius: Radius.button,
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.secondaryBorderWidth,
+      borderColor: colors.tintaInk,
+      justifyContent: 'center',
+      alignItems: 'center',
+      paddingHorizontal: Spacing.md,
+      gap: Spacing.xs,
+    },
+    editOrderButtonText: {
+      ...Typography.bodyBold,
+      color: colors.tintaInk,
+    },
+    deleteOrderButton: {
+      flexDirection: 'row',
+      minHeight: Sizes.touchMin,
+      borderRadius: Radius.button,
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.secondaryBorderWidth,
+      borderColor: colors.batalInk,
+      justifyContent: 'center',
+      alignItems: 'center',
+      paddingHorizontal: Spacing.lg,
+      gap: Spacing.xs,
+    },
+    deleteOrderButtonText: {
+      ...Typography.bodyBold,
+      color: colors.batalInk,
     },
     receiptCard: {
       width: '100%',
