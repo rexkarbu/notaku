@@ -519,6 +519,113 @@ export async function removeOrderItem(
   return updateOrderItemQuantity(db, orderId, orderItemId, 0);
 }
 
+async function repriceOrderItem(
+  db: DatabaseSession,
+  orderId: number,
+  orderItemId: number,
+  mode: 'free' | 'restore',
+  targetQuantity?: number
+): Promise<OrderWithItems> {
+  const validOrderId = assertPositiveInteger(orderId, 'ID pesanan');
+  const validOrderItemId = assertPositiveInteger(orderItemId, 'ID item pesanan');
+  const requestedQty =
+    targetQuantity !== undefined
+      ? assertPositiveInteger(targetQuantity, 'Jumlah item')
+      : null;
+
+  return runTransaction(db, async (tx) => {
+    await fetchActiveOrderRow(tx, validOrderId);
+
+    const item = await tx.getFirstAsync<OrderItemRow>(
+      `SELECT id, order_id, product_id, product_name, unit_price, quantity
+       FROM order_items
+       WHERE id = ? AND order_id = ?`,
+      [validOrderItemId, validOrderId]
+    );
+    if (!item) {
+      throw new Error('Item pesanan tidak ditemukan.');
+    }
+
+    const moveQty = requestedQty ?? item.quantity;
+    if (moveQty > item.quantity) {
+      throw new Error('Jumlah melebihi jumlah item pada pesanan.');
+    }
+
+    let nextUnitPrice = 0;
+    if (mode === 'restore') {
+      if (item.unit_price > 0) {
+        const current = await fetchOrderWithItems(tx, validOrderId);
+        if (!current) {
+          throw new Error('Pesanan tidak ditemukan.');
+        }
+        return current;
+      }
+      if (item.product_id === null) {
+        throw new Error('Harga normal menu tidak tersedia di katalog.');
+      }
+      const product = await tx.getFirstAsync<{ price: number }>(
+        'SELECT price FROM products WHERE id = ?',
+        [item.product_id]
+      );
+      if (!product) {
+        throw new Error('Menu sudah dihapus dari katalog sehingga harga asli tidak tersedia.');
+      }
+      nextUnitPrice = product.price;
+    } else if (item.unit_price === 0) {
+      const current = await fetchOrderWithItems(tx, validOrderId);
+      if (!current) {
+        throw new Error('Pesanan tidak ditemukan.');
+      }
+      return current;
+    }
+
+    if (moveQty === item.quantity) {
+      await tx.runAsync('DELETE FROM order_items WHERE id = ? AND order_id = ?', [
+        validOrderItemId,
+        validOrderId,
+      ]);
+    } else {
+      await tx.runAsync(
+        'UPDATE order_items SET quantity = quantity - ? WHERE id = ? AND order_id = ?',
+        [moveQty, validOrderItemId, validOrderId]
+      );
+    }
+
+    await upsertOrderItemLine(tx, validOrderId, {
+      productId: item.product_id,
+      productName: item.product_name,
+      unitPrice: nextUnitPrice,
+      quantity: moveQty,
+    });
+
+    await recalculateOrderTotal(tx, validOrderId);
+
+    const updated = await fetchOrderWithItems(tx, validOrderId);
+    if (!updated) {
+      throw new Error('Pesanan tidak ditemukan.');
+    }
+    return updated;
+  });
+}
+
+export async function makeOrderItemFree(
+  db: DatabaseSession,
+  orderId: number,
+  orderItemId: number,
+  freeQuantity?: number
+): Promise<OrderWithItems> {
+  return repriceOrderItem(db, orderId, orderItemId, 'free', freeQuantity);
+}
+
+export async function restoreOrderItemPrice(
+  db: DatabaseSession,
+  orderId: number,
+  orderItemId: number,
+  restoreQuantity?: number
+): Promise<OrderWithItems> {
+  return repriceOrderItem(db, orderId, orderItemId, 'restore', restoreQuantity);
+}
+
 async function finalizeFullOrderPayment(
   tx: DatabaseExecutor,
   order: OrderWithItems,

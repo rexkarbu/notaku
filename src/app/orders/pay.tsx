@@ -461,7 +461,10 @@ export default function PayOrderScreen() {
                           {item.productName}
                         </Text>
                         <Text style={styles.splitItemMeta}>
-                          {formatRupiah(item.unitPrice)} · Sisa {item.quantity}
+                          {item.unitPrice === 0
+                            ? 'Gratis'
+                            : formatRupiah(item.unitPrice)}{' '}
+                          · Sisa {item.quantity}
                         </Text>
                       </Pressable>
 

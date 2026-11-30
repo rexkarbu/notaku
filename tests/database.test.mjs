@@ -70,6 +70,8 @@ const {
   addOrderItem,
   updateOrderItemQuantity,
   removeOrderItem,
+  makeOrderItemFree,
+  restoreOrderItemPrice,
   mergeOrders,
   payOrder,
   payPartialOrder,
@@ -1037,4 +1039,97 @@ test('updatePaidOrder edits completed orders, marks updatedAt, and deleteOrder r
   assert.equal(afterDeleteReport.totalRevenue, 0);
   assert.equal(afterDeleteReport.paidTransactionCount, 0);
   assert.equal(afterDeleteReport.paidOrders.length, 0);
+});
+
+test('makeOrderItemFree keeps free items in order/receipt/qty without adding revenue and restoreOrderItemPrice reverses cleanly', async () => {
+  const db = createTestDb();
+  await migrateDatabase(db);
+
+  const kopi = await createProduct(db, { name: 'Kopi Tubruk', price: 5000, category: 'Kopi' });
+  const teh = await createProduct(db, { name: 'Es Teh', price: 3000, category: 'Minuman Lain' });
+
+  const order = await createOrder(db, { tableNumber: 4, note: 'Meja Rombongan' });
+  let current = await addOrderItem(db, order.id, kopi.id, 3); // 15.000
+  current = await addOrderItem(db, order.id, teh.id, 1);      // +3.000 = 18.000
+
+  const kopiLine = current.items.find((i) => i.productName === 'Kopi Tubruk');
+  const tehLine = current.items.find((i) => i.productName === 'Es Teh');
+
+  // Cannot make more items free than exist on the line.
+  await assert.rejects(
+    () => makeOrderItemFree(db, order.id, kopiLine.id, 4),
+    /melebihi jumlah item/
+  );
+
+  // Make 1 of 3 Kopi Tubruk free -> 2x Rp 5.000 + 1x Rp 0 -> total becomes 13.000.
+  current = await makeOrderItemFree(db, order.id, kopiLine.id, 1);
+  assert.equal(current.total, 13000);
+  assert.equal(
+    current.items.reduce((sum, i) => sum + i.quantity, 0),
+    4
+  );
+
+  let paidKopi = current.items.find((i) => i.productName === 'Kopi Tubruk' && i.unitPrice === 5000);
+  let freeKopi = current.items.find((i) => i.productName === 'Kopi Tubruk' && i.unitPrice === 0);
+  assert.equal(paidKopi.quantity, 2);
+  assert.equal(freeKopi.quantity, 1);
+
+  // Make 1 more Kopi Tubruk free -> merges into the existing free line (2 free, 1 paid) -> total 8.000.
+  current = await makeOrderItemFree(db, order.id, paidKopi.id, 1);
+  assert.equal(current.total, 8000);
+  paidKopi = current.items.find((i) => i.productName === 'Kopi Tubruk' && i.unitPrice === 5000);
+  freeKopi = current.items.find((i) => i.productName === 'Kopi Tubruk' && i.unitPrice === 0);
+  assert.equal(paidKopi.quantity, 1);
+  assert.equal(freeKopi.quantity, 2);
+
+  // Restore 1 free Kopi back to normal price -> 2 paid, 1 free -> total 13.000.
+  current = await restoreOrderItemPrice(db, order.id, freeKopi.id, 1);
+  assert.equal(current.total, 13000);
+  paidKopi = current.items.find((i) => i.productName === 'Kopi Tubruk' && i.unitPrice === 5000);
+  freeKopi = current.items.find((i) => i.productName === 'Kopi Tubruk' && i.unitPrice === 0);
+  assert.equal(paidKopi.quantity, 2);
+  assert.equal(freeKopi.quantity, 1);
+
+  // Make single Es Teh free as well -> total drops to 10.000 (2 paid Kopi).
+  current = await makeOrderItemFree(db, order.id, tehLine.id, 1);
+  assert.equal(current.total, 10000);
+
+  const paidAt = '2026-11-30T05:00:00.000Z';
+  const paid = await payOrder(db, order.id, { paymentMethod: 'cash', cashReceived: 10000, paidAt });
+  assert.equal(paid.total, 10000);
+  assert.equal(paid.changeAmount, 0);
+
+  // Receipt clearly shows Gratis = Rp 0 for free items while keeping all 4 items.
+  const receiptText = formatReceiptText(paid, 'Warkop Mas Adi');
+  assert.equal(receiptText.includes('1 x Gratis = Rp 0'), true);
+  assert.equal(receiptText.includes('2 x Rp 5.000 = Rp 10.000'), true);
+
+  // Report counts all served quantities (3 Kopi, 1 Es Teh) but revenue only counts Rp 10.000 (0 for Es Teh).
+  const report = await getDailyReport(db, {
+    startIso: '2026-11-30T00:00:00.000Z',
+    endIso: '2026-11-30T23:59:59.999Z',
+  });
+  assert.equal(report.totalRevenue, 10000);
+  assert.deepEqual(
+    report.topProducts.map((p) => [p.productName, p.quantitySold, p.revenue]),
+    [
+      ['Kopi Tubruk', 3, 10000],
+      ['Es Teh', 1, 0],
+    ]
+  );
+
+  // Also test toggling free on a completed order via updatePaidOrder (make all 3 Kopi free -> total 0).
+  const editedPaid = await updatePaidOrder(db, paid.id, {
+    tableNumber: 4,
+    note: 'Traktiran pemilik',
+    paymentMethod: 'cash',
+    cashReceived: 0,
+    updatedAt: '2026-11-30T05:10:00.000Z',
+    items: [
+      { productId: kopi.id, productName: kopi.name, unitPrice: 0, quantity: 3 },
+      { productId: teh.id, productName: teh.name, unitPrice: 0, quantity: 1 },
+    ],
+  });
+  assert.equal(editedPaid.total, 0);
+  assert.equal(editedPaid.updatedAt !== null, true);
 });

@@ -16,6 +16,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { FreeQuantityModal } from '@/components/FreeQuantityModal';
 import { TablePickerModal } from '@/components/TablePickerModal';
 import {
   Radius,
@@ -45,6 +46,7 @@ const QUICK_AMOUNTS = [10000, 20000, 50000, 100000] as const;
 
 interface EditableItem extends UpdatePaidOrderItemInput {
   key: string;
+  restorePrice: number | null;
 }
 
 function makeLineKey(
@@ -82,6 +84,11 @@ export default function EditPaidOrderScreen() {
   const [tablePickerOpen, setTablePickerOpen] = useState(false);
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [menuQuery, setMenuQuery] = useState('');
+  const [freeModalTarget, setFreeModalTarget] = useState<{
+    item: EditableItem;
+    mode: 'free' | 'restore';
+    priceLabel?: string;
+  } | null>(null);
 
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -95,9 +102,9 @@ export default function EditPaidOrderScreen() {
 
     setLoadError(null);
     try {
-      const [loadedOrder, availableProducts] = await Promise.all([
+      const [loadedOrder, allProducts] = await Promise.all([
         getOrderById(db, orderId),
-        listProducts(db, { onlyAvailable: true }),
+        listProducts(db),
       ]);
 
       if (!loadedOrder) {
@@ -109,8 +116,12 @@ export default function EditPaidOrderScreen() {
         return;
       }
 
+      const catalogPriceById = new Map(
+        allProducts.map((product) => [product.id, product.price])
+      );
+
       setOrder(loadedOrder);
-      setProducts(availableProducts);
+      setProducts(allProducts.filter((product) => product.isAvailable));
       setTableNumber(loadedOrder.tableNumber);
       setNoteText(loadedOrder.note ?? '');
       setItems(
@@ -120,6 +131,12 @@ export default function EditPaidOrderScreen() {
           productName: item.productName,
           unitPrice: item.unitPrice,
           quantity: item.quantity,
+          restorePrice:
+            item.unitPrice > 0
+              ? item.unitPrice
+              : item.productId !== null
+                ? (catalogPriceById.get(item.productId) ?? null)
+                : null,
         }))
       );
       const method: PaymentMethod =
@@ -224,6 +241,72 @@ export default function EditPaidOrderScreen() {
           productName: product.name,
           unitPrice: product.price,
           quantity: 1,
+          restorePrice: product.price,
+        },
+      ];
+    });
+  };
+
+  const handleRepriceLine = (
+    lineKey: string,
+    repriceMode: 'free' | 'restore',
+    moveQuantity: number
+  ) => {
+    setSubmitError(null);
+    void triggerLightHaptic();
+    setItems((prev) => {
+      const source = prev.find((line) => line.key === lineKey);
+      if (!source) {
+        return prev;
+      }
+      const nextPrice =
+        repriceMode === 'free' ? 0 : source.restorePrice;
+      if (nextPrice === null || nextPrice === source.unitPrice) {
+        return prev;
+      }
+
+      const qty = Math.min(Math.max(1, moveQuantity), source.quantity);
+      const targetKey = makeLineKey(
+        source.productId,
+        source.productName,
+        nextPrice
+      );
+      const savedRestorePrice =
+        source.unitPrice > 0 ? source.unitPrice : source.restorePrice;
+
+      const remaining = prev.flatMap((line) => {
+        if (line.key !== lineKey) {
+          return [line];
+        }
+        const leftQty = line.quantity - qty;
+        if (leftQty <= 0) {
+          return [];
+        }
+        return [{ ...line, quantity: leftQty }];
+      });
+
+      const existingTarget = remaining.find((line) => line.key === targetKey);
+      if (existingTarget) {
+        return remaining.map((line) =>
+          line.key === targetKey
+            ? {
+                ...line,
+                quantity: line.quantity + qty,
+                restorePrice: line.restorePrice ?? savedRestorePrice,
+              }
+            : line
+        );
+      }
+
+      return [
+        ...remaining,
+        {
+          key: targetKey,
+          productId: source.productId,
+          productName: source.productName,
+          unitPrice: nextPrice,
+          quantity: qty,
+          restorePrice: savedRestorePrice,
         },
       ];
     });
@@ -490,65 +573,149 @@ export default function EditPaidOrderScreen() {
             </View>
           ) : (
             <View style={styles.cardList}>
-              {items.map((item) => (
-                <View key={item.key} style={styles.itemRow}>
-                  <View style={styles.itemMain}>
-                    <Text style={styles.itemName}>{item.productName}</Text>
-                    <Text style={styles.itemSub}>
-                      {formatRupiah(item.unitPrice)} x {item.quantity} ={' '}
-                      {formatRupiah(item.unitPrice * item.quantity)}
-                    </Text>
+              {items.map((item) => {
+                const isFree = item.unitPrice === 0;
+                const canRestorePrice = isFree && item.restorePrice !== null;
+
+                return (
+                  <View key={item.key} style={styles.itemRow}>
+                    <View style={styles.itemTopRow}>
+                      <View style={styles.itemMain}>
+                        <View style={styles.itemTitleRow}>
+                          <Text style={styles.itemName}>
+                            {item.productName}
+                          </Text>
+                          {isFree && (
+                            <View style={styles.freeBadge}>
+                              <Ionicons
+                                name="gift-outline"
+                                size={Sizes.iconBadge}
+                                color={colors.onSolid}
+                              />
+                              <Text style={styles.freeBadgeText}>Gratis</Text>
+                            </View>
+                          )}
+                        </View>
+                        <Text style={styles.itemSub}>
+                          {isFree
+                            ? `Gratis · ${item.quantity} item = Rp 0`
+                            : `${formatRupiah(item.unitPrice)} x ${item.quantity} = ${formatRupiah(item.unitPrice * item.quantity)}`}
+                        </Text>
+                      </View>
+                    </View>
+
+                    <View style={styles.itemActionsRow}>
+                      {(!isFree || canRestorePrice) ? (
+                        <Pressable
+                          style={({ pressed }) => [
+                            isFree
+                              ? styles.restorePriceButton
+                              : styles.freeActionButton,
+                            pressed && styles.pressedSurface,
+                          ]}
+                          onPress={() => {
+                            if (isFree) {
+                              if (item.quantity === 1) {
+                                handleRepriceLine(item.key, 'restore', 1);
+                                return;
+                              }
+                              setFreeModalTarget({
+                                item,
+                                mode: 'restore',
+                                priceLabel: formatRupiah(item.restorePrice ?? 0),
+                              });
+                              return;
+                            }
+                            if (item.quantity === 1) {
+                              handleRepriceLine(item.key, 'free', 1);
+                              return;
+                            }
+                            setFreeModalTarget({
+                              item,
+                              mode: 'free',
+                              priceLabel: formatRupiah(item.unitPrice),
+                            });
+                          }}
+                          disabled={saving}
+                          accessibilityRole="button"
+                          accessibilityLabel={
+                            isFree
+                              ? `Kembalikan harga normal ${item.productName}`
+                              : `Gratis-kan ${item.productName}`
+                          }
+                        >
+                          <Ionicons
+                            name={isFree ? 'pricetag-outline' : 'gift-outline'}
+                            size={Sizes.iconBadge}
+                            color={isFree ? colors.tintaInk : colors.lunasInk}
+                          />
+                          <Text
+                            style={
+                              isFree
+                                ? styles.restorePriceText
+                                : styles.freeActionText
+                            }
+                          >
+                            {isFree ? 'Normal' : 'Gratis'}
+                          </Text>
+                        </Pressable>
+                      ) : (
+                        <View />
+                      )}
+
+                      <View style={styles.stepper}>
+                        <Pressable
+                          style={({ pressed }) => [
+                            styles.stepperButton,
+                            pressed && styles.pressedSurface,
+                          ]}
+                          onPress={() => handleAdjustQuantity(item.key, -1)}
+                          disabled={saving}
+                          hitSlop={Sizes.hitSlop}
+                          accessibilityRole="button"
+                          accessibilityLabel={
+                            item.quantity === 1
+                              ? `Hapus ${item.productName}`
+                              : `Kurangi jumlah ${item.productName}`
+                          }
+                        >
+                          <Ionicons
+                            name={
+                              item.quantity === 1 ? 'trash-outline' : 'remove'
+                            }
+                            size={Sizes.iconInline}
+                            color={
+                              item.quantity === 1
+                                ? colors.batalInk
+                                : colors.tintaInk
+                            }
+                          />
+                        </Pressable>
+
+                        <Text style={styles.stepperQty}>{item.quantity}</Text>
+
+                        <Pressable
+                          style={({ pressed }) => [
+                            styles.stepperButton,
+                            pressed && styles.pressedSurface,
+                          ]}
+                          onPress={() => handleAdjustQuantity(item.key, 1)}
+                          disabled={saving}
+                          hitSlop={Sizes.hitSlop}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Tambah jumlah ${item.productName}`}
+                        >
+                          <Ionicons
+                            name="add"
+                            size={Sizes.iconInline}
+                            color={colors.tintaInk}
+                          />
+                        </Pressable>
+                      </View>
+                    </View>
                   </View>
-
-                  <View style={styles.stepper}>
-                    <Pressable
-                      style={({ pressed }) => [
-                        styles.stepperButton,
-                        pressed && styles.pressedSurface,
-                      ]}
-                      onPress={() => handleAdjustQuantity(item.key, -1)}
-                      disabled={saving}
-                      hitSlop={Sizes.hitSlop}
-                      accessibilityRole="button"
-                      accessibilityLabel={
-                        item.quantity === 1
-                          ? `Hapus ${item.productName}`
-                          : `Kurangi jumlah ${item.productName}`
-                      }
-                    >
-                      <Ionicons
-                        name={item.quantity === 1 ? 'trash-outline' : 'remove'}
-                        size={Sizes.iconInline}
-                        color={
-                          item.quantity === 1
-                            ? colors.batalInk
-                            : colors.tintaInk
-                        }
-                      />
-                    </Pressable>
-
-                    <Text style={styles.stepperQty}>{item.quantity}</Text>
-
-                    <Pressable
-                      style={({ pressed }) => [
-                        styles.stepperButton,
-                        pressed && styles.pressedSurface,
-                      ]}
-                      onPress={() => handleAdjustQuantity(item.key, 1)}
-                      disabled={saving}
-                      hitSlop={Sizes.hitSlop}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Tambah jumlah ${item.productName}`}
-                    >
-                      <Ionicons
-                        name="add"
-                        size={Sizes.iconInline}
-                        color={colors.tintaInk}
-                      />
-                    </Pressable>
-                  </View>
-                </View>
-              ))}
+                );
+              })}
             </View>
           )}
         </View>
@@ -939,6 +1106,24 @@ export default function EditPaidOrderScreen() {
           </Pressable>
         </Pressable>
       </Modal>
+
+      <FreeQuantityModal
+        visible={freeModalTarget !== null}
+        mode={freeModalTarget?.mode ?? 'free'}
+        productName={freeModalTarget?.item.productName ?? ''}
+        maxQuantity={freeModalTarget?.item.quantity ?? 1}
+        priceLabel={freeModalTarget?.priceLabel}
+        onConfirm={(qty) => {
+          if (freeModalTarget) {
+            handleRepriceLine(
+              freeModalTarget.item.key,
+              freeModalTarget.mode,
+              qty
+            );
+          }
+        }}
+        onClose={() => setFreeModalTarget(null)}
+      />
     </KeyboardAvoidingView>
   );
 }
@@ -1128,19 +1313,77 @@ const createStyles = (colors: ThemeColors, shadow: ThemeShadow) =>
       overflow: 'hidden',
     },
     itemRow: {
+      minHeight: Sizes.cardRowMinHeight,
+      paddingHorizontal: Spacing.lg,
+      paddingVertical: Spacing.md,
+      borderBottomWidth: Sizes.borderWidth,
+      borderBottomColor: colors.garis,
+      gap: Spacing.sm,
+    },
+    itemTopRow: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      minHeight: Sizes.cardRowMinHeight,
-      paddingHorizontal: Spacing.lg,
-      paddingVertical: Spacing.sm,
-      borderBottomWidth: Sizes.borderWidth,
-      borderBottomColor: colors.garis,
       gap: Spacing.sm,
     },
     itemMain: {
       flex: 1,
       gap: Spacing.xs,
+    },
+    itemTitleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      flexWrap: 'wrap',
+      gap: Spacing.xs,
+    },
+    freeBadge: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: colors.lunas,
+      borderRadius: Radius.chip,
+      paddingHorizontal: Spacing.sm,
+      paddingVertical: Spacing.xs,
+      gap: Spacing.xs,
+    },
+    freeBadgeText: {
+      ...Typography.labelBold,
+      color: colors.onSolid,
+    },
+    itemActionsRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: Spacing.sm,
+    },
+    freeActionButton: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      minHeight: Sizes.touchMin,
+      paddingHorizontal: Spacing.md,
+      borderRadius: Radius.button,
+      backgroundColor: colors.kertas,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.lunasInk,
+      gap: Spacing.xs,
+    },
+    freeActionText: {
+      ...Typography.labelBold,
+      color: colors.lunasInk,
+    },
+    restorePriceButton: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      minHeight: Sizes.touchMin,
+      paddingHorizontal: Spacing.md,
+      borderRadius: Radius.button,
+      backgroundColor: colors.kertas,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.tintaInk,
+      gap: Spacing.xs,
+    },
+    restorePriceText: {
+      ...Typography.labelBold,
+      color: colors.tintaInk,
     },
     itemName: {
       ...Typography.bodyBold,

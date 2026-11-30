@@ -260,9 +260,13 @@ export function formatReceiptText(
   lines.push(divider);
 
   for (const item of order.items) {
-    const subtotal = formatRupiah(item.unitPrice * item.quantity);
     lines.push(item.productName);
-    lines.push(`  ${item.quantity} x ${formatRupiah(item.unitPrice)} = ${subtotal}`);
+    if (item.unitPrice === 0) {
+      lines.push(`  ${item.quantity} x Gratis = Rp 0`);
+    } else {
+      const subtotal = formatRupiah(item.unitPrice * item.quantity);
+      lines.push(`  ${item.quantity} x ${formatRupiah(item.unitPrice)} = ${subtotal}`);
+    }
   }
 
   lines.push(divider);

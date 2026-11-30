@@ -402,7 +402,10 @@ export default function ReceiptScreen() {
                 <Text style={styles.receiptItemName}>{item.productName}</Text>
                 <View style={styles.receiptLine}>
                   <Text style={styles.receiptQtyPrice}>
-                    {item.quantity} x {formatRupiah(item.unitPrice)}
+                    {item.quantity} x{' '}
+                    {item.unitPrice === 0
+                      ? 'Gratis'
+                      : formatRupiah(item.unitPrice)}
                   </Text>
                   <Text style={styles.receiptAmount}>
                     {formatRupiah(item.unitPrice * item.quantity)}
