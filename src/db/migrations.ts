@@ -106,6 +106,20 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    version: 4,
+    up: async (db) => {
+      await db.execAsync(`
+        ALTER TABLE products
+          ADD COLUMN stock INTEGER NOT NULL DEFAULT 0 CHECK (
+            typeof(stock) = 'integer' AND stock >= 0
+          );
+
+        UPDATE products
+          SET stock = CASE WHEN is_available = 1 THEN 20 ELSE 0 END;
+      `);
+    },
+  },
 ];
 
 export async function runTransaction<T>(

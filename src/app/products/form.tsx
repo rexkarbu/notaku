@@ -32,6 +32,10 @@ import {
   getProductById,
   updateProduct,
 } from '@/repositories';
+import {
+  DEFAULT_STARTER_STOCK,
+  LOW_STOCK_THRESHOLD,
+} from '@/types/database';
 import { formatFriendlyError, setFlashMessage } from '@/utils/feedback';
 import { formatThousands, parseRupiahInput } from '@/utils/format';
 
@@ -59,11 +63,15 @@ export default function ProductFormScreen() {
   const [name, setName] = useState('');
   const [loadedName, setLoadedName] = useState('');
   const [priceText, setPriceText] = useState('');
+  const [stockText, setStockText] = useState(
+    isEditMode ? '' : String(DEFAULT_STARTER_STOCK)
+  );
   const [category, setCategory] = useState<string>(PRODUCT_CATEGORIES[0]);
   const [isAvailable, setIsAvailable] = useState(true);
 
   const [nameError, setNameError] = useState<string | null>(null);
   const [priceError, setPriceError] = useState<string | null>(null);
+  const [stockError, setStockError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   const [saving, setSaving] = useState(false);
@@ -89,6 +97,7 @@ export default function ProductFormScreen() {
         setName(product.name);
         setLoadedName(product.name);
         setPriceText(formatThousands(product.price));
+        setStockText(String(product.stock));
         setCategory(product.category);
         setIsAvailable(product.isAvailable);
       } catch {
@@ -126,6 +135,7 @@ export default function ProductFormScreen() {
 
     const trimmedName = name.trim();
     const parsedPrice = parseRupiahInput(priceText);
+    const parsedStock = parseRupiahInput(stockText);
 
     let valid = true;
     if (trimmedName.length === 0) {
@@ -142,7 +152,14 @@ export default function ProductFormScreen() {
       setPriceError(null);
     }
 
-    if (!valid || parsedPrice === null) {
+    if (parsedStock === null || parsedStock < 0) {
+      setStockError('Jumlah stok barang harus diisi (>= 0).');
+      valid = false;
+    } else {
+      setStockError(null);
+    }
+
+    if (!valid || parsedPrice === null || parsedStock === null) {
       return;
     }
 
@@ -153,6 +170,7 @@ export default function ProductFormScreen() {
           name: trimmedName,
           price: parsedPrice,
           category,
+          stock: parsedStock,
           isAvailable,
         });
         setFlashMessage('Produk diperbarui');
@@ -161,6 +179,7 @@ export default function ProductFormScreen() {
           name: trimmedName,
           price: parsedPrice,
           category,
+          stock: parsedStock,
           isAvailable,
         });
         setFlashMessage('Produk ditambahkan');
@@ -309,6 +328,73 @@ export default function ProductFormScreen() {
                 />
               </View>
               {priceError && <Text style={styles.errorText}>{priceError}</Text>}
+            </View>
+
+            <View style={styles.fieldGroup}>
+              <Text style={styles.fieldLabel}>Stok tersedia</Text>
+              <View style={styles.stockRow}>
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.stockStepButton,
+                    pressed && styles.switchRowPressed,
+                  ]}
+                  onPress={() => {
+                    setStockError(null);
+                    const next = Math.max(0, (parseRupiahInput(stockText) ?? 0) - 1);
+                    setStockText(String(next));
+                  }}
+                  disabled={busy}
+                  accessibilityRole="button"
+                  accessibilityLabel="Kurangi stok 1"
+                >
+                  <Ionicons
+                    name="remove"
+                    size={Sizes.iconInline}
+                    color={colors.tintaInk}
+                  />
+                </Pressable>
+
+                <TextInput
+                  style={[styles.stockInput, stockError && styles.inputError]}
+                  value={stockText}
+                  onChangeText={(raw) => {
+                    setStockError(null);
+                    const parsed = parseRupiahInput(raw);
+                    setStockText(parsed === null ? '' : String(parsed));
+                  }}
+                  placeholder="0"
+                  placeholderTextColor={colors.abu}
+                  keyboardType="number-pad"
+                  maxLength={6}
+                  editable={!busy}
+                  accessibilityLabel="Jumlah stok barang"
+                />
+
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.stockStepButton,
+                    pressed && styles.switchRowPressed,
+                  ]}
+                  onPress={() => {
+                    setStockError(null);
+                    const next = (parseRupiahInput(stockText) ?? 0) + 1;
+                    setStockText(String(next));
+                  }}
+                  disabled={busy}
+                  accessibilityRole="button"
+                  accessibilityLabel="Tambah stok 1"
+                >
+                  <Ionicons
+                    name="add"
+                    size={Sizes.iconInline}
+                    color={colors.tintaInk}
+                  />
+                </Pressable>
+              </View>
+              <Text style={styles.fieldHint}>
+                Otomatis ditandai menipis jika sisa {LOW_STOCK_THRESHOLD} atau kurang, dan Habis saat 0.
+              </Text>
+              {stockError && <Text style={styles.errorText}>{stockError}</Text>}
             </View>
 
             <View style={styles.fieldGroup}>
@@ -532,6 +618,38 @@ const createStyles = (colors: ThemeColors) =>
       color: colors.arang,
       fontVariant: ['tabular-nums'],
       paddingVertical: Spacing.md,
+    },
+    stockRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: Spacing.sm,
+    },
+    stockStepButton: {
+      width: Sizes.touchMin,
+      height: Sizes.touchMin,
+      borderRadius: Radius.button,
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.controlBorder,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    stockInput: {
+      flex: 1,
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.controlBorder,
+      borderRadius: Radius.input,
+      minHeight: Sizes.touchMin,
+      paddingHorizontal: Spacing.md,
+      textAlign: 'center',
+      ...Typography.bodyBold,
+      color: colors.arang,
+      fontVariant: ['tabular-nums'],
+    },
+    fieldHint: {
+      ...Typography.label,
+      color: colors.abu,
     },
     inputError: {
       borderColor: colors.batalInk,

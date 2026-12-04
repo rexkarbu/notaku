@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { StockAdjustModal } from '@/components/StockAdjustModal';
 import {
   PRODUCT_CATEGORIES,
   Radius,
@@ -24,9 +25,9 @@ import {
   Typography,
 } from '@/constants/theme';
 import { useTheme } from '@/context/ThemeContext';
-import { listProducts } from '@/repositories';
-import type { Product } from '@/types/database';
-import { consumeFlashMessage } from '@/utils/feedback';
+import { listProducts, setProductStock } from '@/repositories';
+import { LOW_STOCK_THRESHOLD, type Product } from '@/types/database';
+import { consumeFlashMessage, formatFriendlyError } from '@/utils/feedback';
 import { formatRupiah } from '@/utils/format';
 
 export default function ProductListScreen() {
@@ -40,6 +41,11 @@ export default function ProductListScreen() {
   const [hasAnyProduct, setHasAnyProduct] = useState(true);
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
+  const [lowStockOnly, setLowStockOnly] = useState(false);
+  const [lowStockCount, setLowStockCount] = useState(0);
+  const [stockModalProduct, setStockModalProduct] = useState<Product | null>(null);
+  const [savingStock, setSavingStock] = useState(false);
+  const [stockError, setStockError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -69,27 +75,26 @@ export default function ProductListScreen() {
     setError(null);
     try {
       const trimmedSearch = search.trim();
-      const filtered = await listProducts(db, {
-        category: selectedCategory ?? undefined,
-        search: trimmedSearch.length > 0 ? trimmedSearch : undefined,
-      });
+      const [filtered, allProducts] = await Promise.all([
+        listProducts(db, {
+          category: selectedCategory ?? undefined,
+          lowStockOnly: lowStockOnly || undefined,
+          search: trimmedSearch.length > 0 ? trimmedSearch : undefined,
+        }),
+        listProducts(db),
+      ]);
 
       setProducts(filtered);
-
-      if (filtered.length > 0) {
-        setHasAnyProduct(true);
-      } else if (selectedCategory !== null || trimmedSearch.length > 0) {
-        const all = await listProducts(db);
-        setHasAnyProduct(all.length > 0);
-      } else {
-        setHasAnyProduct(false);
-      }
+      setHasAnyProduct(allProducts.length > 0);
+      setLowStockCount(
+        allProducts.filter((item) => item.stock <= LOW_STOCK_THRESHOLD).length
+      );
     } catch {
       setError('Gagal memuat daftar produk. Coba lagi.');
     } finally {
       setLoading(false);
     }
-  }, [db, search, selectedCategory]);
+  }, [db, lowStockOnly, search, selectedCategory]);
 
   useFocusEffect(
     useCallback(() => {
@@ -104,6 +109,27 @@ export default function ProductListScreen() {
   const handleResetFilters = () => {
     setSearch('');
     setSelectedCategory(null);
+    setLowStockOnly(false);
+  };
+
+  const handleSaveQuickStock = async (nextStock: number) => {
+    if (!stockModalProduct || savingStock) {
+      return;
+    }
+    setSavingStock(true);
+    setStockError(null);
+    try {
+      const updated = await setProductStock(db, stockModalProduct.id, nextStock);
+      setStockModalProduct(null);
+      await loadProducts();
+      showToast(`Stok ${updated.name}: ${updated.stock}`);
+    } catch (err) {
+      setStockError(
+        formatFriendlyError(err, 'Gagal memperbarui stok. Coba lagi.')
+      );
+    } finally {
+      setSavingStock(false);
+    }
   };
 
   const openNewProductForm = () => {
@@ -126,52 +152,92 @@ export default function ProductListScreen() {
   };
 
   const renderProduct = ({ item }: { item: Product }) => {
-    const unavailable = !item.isAvailable;
+    const outOfStock = item.stock === 0;
+    const unavailable = !item.isAvailable || outOfStock;
+    const isLowStock = item.stock > 0 && item.stock <= LOW_STOCK_THRESHOLD;
 
     return (
-      <Pressable
-        style={({ pressed }) => [
-          styles.productRow,
-          pressed && styles.productRowPressed,
-        ]}
-        onPress={() => openEditProductForm(item.id)}
-        accessibilityRole="button"
-        accessibilityLabel={`${item.name}, kategori ${item.category}, harga ${formatRupiah(item.price)}, ${
-          item.isAvailable ? 'tersedia' : 'habis'
-        }`}
-      >
-        <View style={styles.productInfo}>
-          <Text style={[styles.productName, unavailable && styles.textMuted]}>
-            {item.name}
-          </Text>
-          <View style={styles.productMetaRow}>
-            <Text style={styles.productCategory}>{item.category}</Text>
-            {unavailable && (
-              <View style={styles.habisBadge}>
-                <Ionicons
-                  name="close-circle-outline"
-                  size={Sizes.iconBadge}
-                  color={colors.batalInk}
-                />
-                <Text style={styles.habisText}>Habis</Text>
-              </View>
-            )}
+      <View style={styles.productRow}>
+        <Pressable
+          style={({ pressed }) => [
+            styles.productRowMain,
+            pressed && styles.productRowPressed,
+          ]}
+          onPress={() => openEditProductForm(item.id)}
+          accessibilityRole="button"
+          accessibilityLabel={`${item.name}, kategori ${item.category}, harga ${formatRupiah(item.price)}, stok ${item.stock}, ${
+            unavailable ? 'habis' : 'tersedia'
+          }`}
+        >
+          <View style={styles.productInfo}>
+            <Text style={[styles.productName, unavailable && styles.textMuted]}>
+              {item.name}
+            </Text>
+            <View style={styles.productMetaRow}>
+              <Text style={styles.productCategory}>{item.category}</Text>
+              <Text
+                style={[styles.productPrice, unavailable && styles.textMuted]}
+              >
+                {formatRupiah(item.price)}
+              </Text>
+              {unavailable && (
+                <View style={styles.habisBadge}>
+                  <Ionicons
+                    name="close-circle-outline"
+                    size={Sizes.iconBadge}
+                    color={colors.batalInk}
+                  />
+                  <Text style={styles.habisText}>
+                    {outOfStock ? 'Stok 0' : 'Habis'}
+                  </Text>
+                </View>
+              )}
+            </View>
           </View>
-        </View>
+        </Pressable>
 
-        <View style={styles.productPriceGroup}>
-          <Text
-            style={[styles.productPrice, unavailable && styles.textMuted]}
-          >
-            {formatRupiah(item.price)}
-          </Text>
+        <Pressable
+          style={({ pressed }) => [
+            styles.stockButton,
+            outOfStock && styles.stockButtonEmpty,
+            isLowStock && styles.stockButtonLow,
+            pressed && styles.productRowPressed,
+          ]}
+          onPress={() => {
+            setStockError(null);
+            setStockModalProduct(item);
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={`Atur stok ${item.name}, sisa ${item.stock}`}
+        >
           <Ionicons
-            name="chevron-forward"
-            size={Sizes.iconInline}
-            color={colors.abu}
+            name={
+              outOfStock
+                ? 'close-circle-outline'
+                : isLowStock
+                  ? 'alert-circle-outline'
+                  : 'cube-outline'
+            }
+            size={Sizes.iconBadge}
+            color={
+              outOfStock
+                ? colors.batalInk
+                : isLowStock
+                  ? colors.onKopi
+                  : colors.tintaInk
+            }
           />
-        </View>
-      </Pressable>
+          <Text
+            style={[
+              styles.stockButtonText,
+              outOfStock && styles.stockButtonTextEmpty,
+              isLowStock && styles.stockButtonTextLow,
+            ]}
+          >
+            {isLowStock ? `Sisa ${item.stock}` : `Stok ${item.stock}`}
+          </Text>
+        </Pressable>
+      </View>
     );
   };
 
@@ -318,21 +384,57 @@ export default function ProductListScreen() {
           <Pressable
             style={[
               styles.categoryChip,
-              selectedCategory === null && styles.categoryChipActive,
+              selectedCategory === null &&
+                !lowStockOnly &&
+                styles.categoryChipActive,
             ]}
-            onPress={() => setSelectedCategory(null)}
+            onPress={() => {
+              setSelectedCategory(null);
+              setLowStockOnly(false);
+            }}
             hitSlop={Sizes.hitSlop}
             accessibilityRole="button"
-            accessibilityState={{ selected: selectedCategory === null }}
+            accessibilityState={{
+              selected: selectedCategory === null && !lowStockOnly,
+            }}
             accessibilityLabel="Semua kategori"
           >
             <Text
               style={[
                 styles.categoryChipText,
-                selectedCategory === null && styles.categoryChipTextActive,
+                selectedCategory === null &&
+                  !lowStockOnly &&
+                  styles.categoryChipTextActive,
               ]}
             >
               Semua
+            </Text>
+          </Pressable>
+
+          <Pressable
+            style={[
+              styles.categoryChip,
+              styles.lowStockChip,
+              lowStockOnly && styles.lowStockChipActive,
+            ]}
+            onPress={() => setLowStockOnly((prev) => !prev)}
+            hitSlop={Sizes.hitSlop}
+            accessibilityRole="button"
+            accessibilityState={{ selected: lowStockOnly }}
+            accessibilityLabel={`Filter stok menipis, ${lowStockCount} barang`}
+          >
+            <Ionicons
+              name="alert-circle-outline"
+              size={Sizes.iconBadge}
+              color={lowStockOnly ? colors.onKopi : colors.kopiBorder}
+            />
+            <Text
+              style={[
+                styles.categoryChipText,
+                lowStockOnly && styles.lowStockChipTextActive,
+              ]}
+            >
+              Stok Menipis ({lowStockCount})
             </Text>
           </Pressable>
 
@@ -405,6 +507,20 @@ export default function ProductListScreen() {
       >
         <Ionicons name="add" size={Sizes.iconFab} color={colors.onSolid} />
       </Pressable>
+
+      <StockAdjustModal
+        visible={stockModalProduct !== null}
+        product={stockModalProduct}
+        saving={savingStock}
+        error={stockError}
+        onSave={(nextStock) => void handleSaveQuickStock(nextStock)}
+        onClose={() => {
+          if (!savingStock) {
+            setStockModalProduct(null);
+            setStockError(null);
+          }
+        }}
+      />
     </View>
   );
 }
@@ -523,12 +639,59 @@ const createStyles = (colors: ThemeColors, shadow: ThemeShadow) =>
       borderColor: colors.controlBorder,
       borderRadius: Radius.card,
       minHeight: Sizes.rowMinHeight,
-      paddingHorizontal: Spacing.lg,
+      paddingRight: Spacing.md,
+      overflow: 'hidden',
+      gap: Spacing.sm,
+    },
+    productRowMain: {
+      flex: 1,
+      minHeight: Sizes.rowMinHeight,
+      paddingLeft: Spacing.lg,
       paddingVertical: Spacing.md,
-      gap: Spacing.md,
+      justifyContent: 'center',
     },
     productRowPressed: {
       backgroundColor: colors.surfacePressed,
+    },
+    lowStockChip: {
+      flexDirection: 'row',
+      gap: Spacing.xs,
+    },
+    lowStockChipActive: {
+      backgroundColor: colors.kopi,
+      borderColor: colors.kopiBorder,
+    },
+    lowStockChipTextActive: {
+      color: colors.onKopi,
+    },
+    stockButton: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      minHeight: Sizes.touchMin,
+      paddingHorizontal: Spacing.md,
+      borderRadius: Radius.button,
+      backgroundColor: colors.kertas,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.controlBorder,
+      gap: Spacing.xs,
+    },
+    stockButtonLow: {
+      backgroundColor: colors.kopi,
+      borderColor: colors.kopiBorder,
+    },
+    stockButtonEmpty: {
+      borderColor: colors.batalInk,
+    },
+    stockButtonText: {
+      ...Typography.labelBold,
+      color: colors.tintaInk,
+      fontVariant: ['tabular-nums'],
+    },
+    stockButtonTextLow: {
+      color: colors.onKopi,
+    },
+    stockButtonTextEmpty: {
+      color: colors.batalInk,
     },
     productInfo: {
       flex: 1,

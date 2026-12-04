@@ -46,12 +46,13 @@ import {
   updateOrderNote,
   updateOrderTable,
 } from '@/repositories';
-import type {
-  ActiveOrderSummary,
-  OrderItem,
-  OrderStatus,
-  OrderWithItems,
-  Product,
+import {
+  type ActiveOrderSummary,
+  LOW_STOCK_THRESHOLD,
+  type OrderItem,
+  type OrderStatus,
+  type OrderWithItems,
+  type Product,
 } from '@/types/database';
 import { formatFriendlyError, setFlashMessage } from '@/utils/feedback';
 import { formatRupiah } from '@/utils/format';
@@ -324,9 +325,15 @@ export default function OrderScreen() {
     });
   };
 
+  const refreshProducts = useCallback(async () => {
+    const latest = await listProducts(db);
+    setProducts(latest);
+  }, [db]);
+
   const handleAddProduct = (product: Product) => {
     if (
       !product.isAvailable ||
+      product.stock <= 0 ||
       isInvalidRoute ||
       orderStatusRef.current !== 'active'
     ) {
@@ -339,10 +346,12 @@ export default function OrderScreen() {
       const targetId = await ensurePersistedOrder();
       const updated = await addOrderItem(db, targetId, product.id, 1);
       setOrder(updated);
+      await refreshProducts();
     }).catch((err) => {
       setActionError(
         formatFriendlyError(err, 'Item belum ditambahkan. Coba lagi.')
       );
+      void refreshProducts();
     });
   };
 
@@ -365,10 +374,12 @@ export default function OrderScreen() {
         Math.max(0, nextQuantity)
       );
       setOrder(updated);
+      await refreshProducts();
     }).catch((err) => {
       setActionError(
         formatFriendlyError(err, 'Jumlah item belum berubah. Coba lagi.')
       );
+      void refreshProducts();
     });
   };
 
@@ -385,6 +396,7 @@ export default function OrderScreen() {
       }
       const updated = await removeOrderItem(db, activeId, orderItemId);
       setOrder(updated);
+      await refreshProducts();
     }).catch((err) => {
       setActionError(
         formatFriendlyError(err, 'Item belum terhapus. Coba lagi.')
@@ -424,6 +436,14 @@ export default function OrderScreen() {
       );
     });
   };
+
+  const productById = useMemo(() => {
+    const map = new Map<number, Product>();
+    for (const product of products) {
+      map.set(product.id, product);
+    }
+    return map;
+  }, [products]);
 
   const productPriceById = useMemo(() => {
     const map = new Map<number, number>();
@@ -800,7 +820,10 @@ export default function OrderScreen() {
   const renderCatalogProduct = ({ item }: { item: Product }) => {
     const entry = itemSummaryByProductId.get(item.id);
     const qtyInOrder = entry?.totalQty ?? 0;
-    const disabled = !item.isAvailable;
+    const outOfStock = item.stock <= 0;
+    const disabled = !item.isAvailable || outOfStock;
+    const isLowStock =
+      item.isAvailable && item.stock > 0 && item.stock <= LOW_STOCK_THRESHOLD;
 
     return (
       <View style={[styles.productRow, qtyInOrder > 0 && styles.productRowSelected]}>
@@ -815,7 +838,7 @@ export default function OrderScreen() {
           accessibilityLabel={
             disabled
               ? `${item.name}, habis`
-              : `Tambah ${item.name}, ${formatRupiah(item.price)}`
+              : `Tambah ${item.name}, ${formatRupiah(item.price)}, sisa stok ${item.stock}`
           }
         >
           <Text
@@ -827,15 +850,28 @@ export default function OrderScreen() {
             <Text style={[styles.productPrice, disabled && styles.textMuted]}>
               {formatRupiah(item.price)}
             </Text>
-            {disabled && (
+            {disabled ? (
               <View style={styles.habisBadge}>
                 <Ionicons
                   name="close-circle-outline"
                   size={Sizes.iconBadge}
                   color={colors.batalInk}
                 />
-                <Text style={styles.habisText}>Habis</Text>
+                <Text style={styles.habisText}>
+                  {outOfStock ? 'Habis (0)' : 'Habis'}
+                </Text>
               </View>
+            ) : isLowStock ? (
+              <View style={styles.lowStockBadge}>
+                <Ionicons
+                  name="alert-circle-outline"
+                  size={Sizes.iconBadge}
+                  color={colors.onKopi}
+                />
+                <Text style={styles.lowStockText}>Sisa {item.stock}</Text>
+              </View>
+            ) : (
+              <Text style={styles.stockLabel}>Stok {item.stock}</Text>
             )}
           </View>
         </Pressable>
@@ -1258,10 +1294,17 @@ export default function OrderScreen() {
                 <View style={styles.detailItemsList}>
                   {order.items.map((item) => {
                     const isFree = item.unitPrice === 0;
+                    const catalogProduct =
+                      item.productId !== null
+                        ? productById.get(item.productId)
+                        : undefined;
                     const canRestorePrice =
                       isFree &&
                       item.productId !== null &&
                       productPriceById.has(item.productId);
+                    const addBlocked =
+                      catalogProduct !== undefined &&
+                      (!catalogProduct.isAvailable || catalogProduct.stock <= 0);
 
                     return (
                       <View
@@ -1322,18 +1365,21 @@ export default function OrderScreen() {
                             <Pressable
                               style={({ pressed }) => [
                                 styles.stepperButton,
-                                pressed && styles.stepperButtonPressed,
+                                !addBlocked &&
+                                  pressed &&
+                                  styles.stepperButtonPressed,
                               ]}
                               onPress={() =>
                                 handleUpdateItemQty(item.id, item.quantity + 1)
                               }
+                              disabled={addBlocked}
                               accessibilityRole="button"
                               accessibilityLabel={`Tambah ${item.productName}`}
                             >
                               <Ionicons
                                 name="add"
                                 size={Sizes.iconInline}
-                                color={colors.tintaInk}
+                                color={addBlocked ? colors.abu : colors.tintaInk}
                               />
                             </Pressable>
                           </View>
@@ -1748,6 +1794,25 @@ const createStyles = (colors: ThemeColors) =>
     habisText: {
       ...Typography.labelBold,
       color: colors.batalInk,
+    },
+    lowStockBadge: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: colors.kopi,
+      borderRadius: Radius.chip,
+      paddingHorizontal: Spacing.sm,
+      paddingVertical: Spacing.xs,
+      gap: Spacing.xs,
+    },
+    lowStockText: {
+      ...Typography.labelBold,
+      color: colors.onKopi,
+      fontVariant: ['tabular-nums'],
+    },
+    stockLabel: {
+      ...Typography.label,
+      color: colors.abu,
+      fontVariant: ['tabular-nums'],
     },
     stepper: {
       flexDirection: 'row',

@@ -121,7 +121,7 @@ export default function EditPaidOrderScreen() {
       );
 
       setOrder(loadedOrder);
-      setProducts(allProducts.filter((product) => product.isAvailable));
+      setProducts(allProducts);
       setTableNumber(loadedOrder.tableNumber);
       setNoteText(loadedOrder.note ?? '');
       setItems(
@@ -176,12 +176,47 @@ export default function EditPaidOrderScreen() {
     return map;
   }, [items]);
 
+  const initialQtyByProductId = useMemo(() => {
+    const map = new Map<number, number>();
+    if (!order) {
+      return map;
+    }
+    for (const item of order.items) {
+      if (item.productId !== null) {
+        map.set(item.productId, (map.get(item.productId) ?? 0) + item.quantity);
+      }
+    }
+    return map;
+  }, [order]);
+
+  const productById = useMemo(
+    () => new Map(products.map((product) => [product.id, product])),
+    [products]
+  );
+
+  const getRemainingStockForProduct = useCallback(
+    (productId: number | null): number | null => {
+      if (productId === null) {
+        return null;
+      }
+      const catalog = productById.get(productId);
+      if (!catalog) {
+        return null;
+      }
+      const initialQty = initialQtyByProductId.get(productId) ?? 0;
+      const currentQty = itemQtyByProductId.get(productId) ?? 0;
+      return catalog.stock + initialQty - currentQty;
+    },
+    [initialQtyByProductId, itemQtyByProductId, productById]
+  );
+
   const filteredProducts = useMemo(() => {
+    const available = products.filter((product) => product.isAvailable);
     const q = menuQuery.trim().toLowerCase();
     if (!q) {
-      return products;
+      return available;
     }
-    return products.filter(
+    return available.filter(
       (product) =>
         product.name.toLowerCase().includes(q) ||
         product.category.toLowerCase().includes(q)
@@ -209,6 +244,17 @@ export default function EditPaidOrderScreen() {
 
   const handleAdjustQuantity = (lineKey: string, delta: number) => {
     setSubmitError(null);
+    const targetLine = items.find((line) => line.key === lineKey);
+    if (!targetLine) {
+      return;
+    }
+    if (delta > 0) {
+      const remaining = getRemainingStockForProduct(targetLine.productId);
+      if (remaining !== null && remaining < delta) {
+        setSubmitError(`Stok ${targetLine.productName} sudah habis.`);
+        return;
+      }
+    }
     setItems((prev) =>
       prev.flatMap((line) => {
         if (line.key !== lineKey) {
@@ -224,6 +270,11 @@ export default function EditPaidOrderScreen() {
   };
 
   const handleAddProduct = (product: Product) => {
+    const remaining = getRemainingStockForProduct(product.id);
+    if (remaining !== null && remaining <= 0) {
+      setSubmitError(`Stok ${product.name} sudah habis.`);
+      return;
+    }
     setSubmitError(null);
     const key = makeLineKey(product.id, product.name, product.price);
     setItems((prev) => {
@@ -1067,21 +1118,30 @@ export default function EditPaidOrderScreen() {
               >
                 {filteredProducts.map((product) => {
                   const qtyInOrder = itemQtyByProductId.get(product.id) ?? 0;
+                  const remainingStock = getRemainingStockForProduct(product.id) ?? 0;
+                  const outOfStock = remainingStock <= 0;
+
                   return (
                     <Pressable
                       key={product.id}
                       style={({ pressed }) => [
                         styles.menuPickerRow,
-                        pressed && styles.pressedSurface,
+                        !outOfStock && pressed && styles.pressedSurface,
                       ]}
                       onPress={() => handleAddProduct(product)}
+                      disabled={outOfStock}
                       accessibilityRole="button"
-                      accessibilityLabel={`Tambah ${product.name}, ${formatRupiah(product.price)}`}
+                      accessibilityLabel={
+                        outOfStock
+                          ? `${product.name}, stok habis`
+                          : `Tambah ${product.name}, ${formatRupiah(product.price)}, sisa stok ${remainingStock}`
+                      }
                     >
                       <View style={styles.menuPickerMain}>
                         <Text style={styles.itemName}>{product.name}</Text>
                         <Text style={styles.itemSub}>
-                          {product.category} · {formatRupiah(product.price)}
+                          {product.category} · {formatRupiah(product.price)} ·{' '}
+                          {outOfStock ? 'Stok habis' : `Sisa ${remainingStock}`}
                         </Text>
                       </View>
                       <View style={styles.menuPickerRight}>
@@ -1095,7 +1155,7 @@ export default function EditPaidOrderScreen() {
                         <Ionicons
                           name="add-circle-outline"
                           size={Sizes.iconButton}
-                          color={colors.tintaInk}
+                          color={outOfStock ? colors.abu : colors.tintaInk}
                         />
                       </View>
                     </Pressable>

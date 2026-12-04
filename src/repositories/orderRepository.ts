@@ -428,6 +428,56 @@ function resolvePaymentAmounts(
   };
 }
 
+async function applyOrderStockDelta(
+  tx: DatabaseExecutor,
+  productId: number | null,
+  delta: number,
+  options?: { requireAvailable?: boolean }
+): Promise<void> {
+  if (productId === null || delta === 0) {
+    return;
+  }
+
+  if (delta > 0) {
+    await tx.runAsync('UPDATE products SET stock = stock + ? WHERE id = ?', [
+      delta,
+      productId,
+    ]);
+    return;
+  }
+
+  const needed = Math.abs(delta);
+  const product = await tx.getFirstAsync<{
+    id: number;
+    name: string;
+    stock: number;
+    is_available: number;
+  }>('SELECT id, name, stock, is_available FROM products WHERE id = ?', [productId]);
+
+  if (!product) {
+    throw new Error('Produk tidak ditemukan.');
+  }
+  if (options?.requireAvailable && product.is_available !== 1) {
+    throw new Error(`Produk ${product.name} sedang habis dan tidak dapat ditambahkan.`);
+  }
+  if (product.stock < needed) {
+    if (product.stock === 0) {
+      throw new Error(`Stok ${product.name} sedang habis.`);
+    }
+    throw new Error(
+      `Sisa stok ${product.name} hanya ${product.stock}.`
+    );
+  }
+
+  const result = await tx.runAsync(
+    'UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?',
+    [needed, productId, needed]
+  );
+  if (result.changes === 0) {
+    throw new Error(`Stok ${product.name} tidak mencukupi.`);
+  }
+}
+
 export async function addOrderItem(
   db: DatabaseSession,
   orderId: number,
@@ -445,8 +495,9 @@ export async function addOrderItem(
       id: number;
       name: string;
       price: number;
+      stock: number;
       is_available: number;
-    }>('SELECT id, name, price, is_available FROM products WHERE id = ?', [validProductId]);
+    }>('SELECT id, name, price, stock, is_available FROM products WHERE id = ?', [validProductId]);
 
     if (!product) {
       throw new Error('Produk tidak ditemukan.');
@@ -454,6 +505,10 @@ export async function addOrderItem(
     if (product.is_available !== 1) {
       throw new Error('Produk sedang habis dan tidak dapat ditambahkan.');
     }
+
+    await applyOrderStockDelta(tx, product.id, -validQuantity, {
+      requireAvailable: true,
+    });
 
     await upsertOrderItemLine(tx, validOrderId, {
       productId: product.id,
@@ -485,20 +540,37 @@ export async function updateOrderItemQuantity(
   return runTransaction(db, async (tx) => {
     await fetchActiveOrderRow(tx, validOrderId);
 
-    const result =
-      validQuantity === 0
-        ? await tx.runAsync('DELETE FROM order_items WHERE id = ? AND order_id = ?', [
-            validOrderItemId,
-            validOrderId,
-          ])
-        : await tx.runAsync('UPDATE order_items SET quantity = ? WHERE id = ? AND order_id = ?', [
-            validQuantity,
-            validOrderItemId,
-            validOrderId,
-          ]);
+    const existingItem = await tx.getFirstAsync<{
+      id: number;
+      product_id: number | null;
+      quantity: number;
+    }>(
+      'SELECT id, product_id, quantity FROM order_items WHERE id = ? AND order_id = ?',
+      [validOrderItemId, validOrderId]
+    );
 
-    if (result.changes === 0) {
+    if (!existingItem) {
       throw new Error('Item pesanan tidak ditemukan.');
+    }
+
+    const stockDelta = existingItem.quantity - validQuantity;
+    if (stockDelta !== 0) {
+      await applyOrderStockDelta(tx, existingItem.product_id, stockDelta, {
+        requireAvailable: stockDelta < 0,
+      });
+    }
+
+    if (validQuantity === 0) {
+      await tx.runAsync('DELETE FROM order_items WHERE id = ? AND order_id = ?', [
+        validOrderItemId,
+        validOrderId,
+      ]);
+    } else {
+      await tx.runAsync('UPDATE order_items SET quantity = ? WHERE id = ? AND order_id = ?', [
+        validQuantity,
+        validOrderItemId,
+        validOrderId,
+      ]);
     }
 
     await recalculateOrderTotal(tx, validOrderId);
@@ -943,6 +1015,48 @@ export async function updatePaidOrder(
       throw new Error('Hanya pesanan selesai yang dapat diedit di sini.');
     }
 
+    const oldItems = await tx.getAllAsync<{ product_id: number | null; quantity: number }>(
+      'SELECT product_id, quantity FROM order_items WHERE order_id = ?',
+      [validOrderId]
+    );
+
+    const oldQtyByProduct = new Map<number, number>();
+    for (const row of oldItems) {
+      if (row.product_id !== null) {
+        oldQtyByProduct.set(
+          row.product_id,
+          (oldQtyByProduct.get(row.product_id) ?? 0) + row.quantity
+        );
+      }
+    }
+
+    const newQtyByProduct = new Map<number, number>();
+    for (const item of normalizedItems) {
+      if (item.productId !== null) {
+        newQtyByProduct.set(
+          item.productId,
+          (newQtyByProduct.get(item.productId) ?? 0) + item.quantity
+        );
+      }
+    }
+
+    const allProductIds = new Set<number>([
+      ...oldQtyByProduct.keys(),
+      ...newQtyByProduct.keys(),
+    ]);
+    for (const pid of allProductIds) {
+      const delta = (oldQtyByProduct.get(pid) ?? 0) - (newQtyByProduct.get(pid) ?? 0);
+      if (delta > 0) {
+        await applyOrderStockDelta(tx, pid, delta);
+      }
+    }
+    for (const pid of allProductIds) {
+      const delta = (oldQtyByProduct.get(pid) ?? 0) - (newQtyByProduct.get(pid) ?? 0);
+      if (delta < 0) {
+        await applyOrderStockDelta(tx, pid, delta);
+      }
+    }
+
     await tx.runAsync('DELETE FROM order_items WHERE order_id = ?', [validOrderId]);
     for (const item of normalizedItems) {
       await upsertOrderItemLine(tx, validOrderId, item);
@@ -978,6 +1092,14 @@ export async function cancelOrder(db: DatabaseSession, orderId: number): Promise
   return runTransaction(db, async (tx) => {
     await fetchActiveOrderRow(tx, validOrderId);
 
+    const existingItems = await tx.getAllAsync<{ product_id: number | null; quantity: number }>(
+      'SELECT product_id, quantity FROM order_items WHERE order_id = ?',
+      [validOrderId]
+    );
+    for (const row of existingItems) {
+      await applyOrderStockDelta(tx, row.product_id, row.quantity);
+    }
+
     await tx.runAsync("UPDATE orders SET status = 'cancelled' WHERE id = ? AND status = 'active'", [
       validOrderId,
     ]);
@@ -990,8 +1112,26 @@ export async function cancelOrder(db: DatabaseSession, orderId: number): Promise
   });
 }
 
-export async function deleteOrder(db: DatabaseExecutor, orderId: number): Promise<boolean> {
+export async function deleteOrder(db: DatabaseSession, orderId: number): Promise<boolean> {
   const validOrderId = assertPositiveInteger(orderId, 'ID pesanan');
-  const result = await db.runAsync('DELETE FROM orders WHERE id = ?', [validOrderId]);
-  return result.changes > 0;
+
+  return runTransaction(db, async (tx) => {
+    const existing = await fetchOrderRow(tx, validOrderId);
+    if (!existing) {
+      return false;
+    }
+
+    if (existing.status === 'active' || existing.status === 'paid') {
+      const existingItems = await tx.getAllAsync<{ product_id: number | null; quantity: number }>(
+        'SELECT product_id, quantity FROM order_items WHERE order_id = ?',
+        [validOrderId]
+      );
+      for (const row of existingItems) {
+        await applyOrderStockDelta(tx, row.product_id, row.quantity);
+      }
+    }
+
+    const result = await tx.runAsync('DELETE FROM orders WHERE id = ?', [validOrderId]);
+    return result.changes > 0;
+  });
 }

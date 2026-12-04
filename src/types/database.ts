@@ -25,11 +25,15 @@ export type OrderStatus = 'active' | 'paid' | 'cancelled';
 
 export type PaymentMethod = 'cash' | 'qris';
 
+export const LOW_STOCK_THRESHOLD = 5;
+export const DEFAULT_STARTER_STOCK = 20;
+
 export interface Product {
   id: number;
   name: string;
   price: number;
   category: string;
+  stock: number;
   isAvailable: boolean;
 }
 
@@ -37,6 +41,7 @@ export interface CreateProductInput {
   name: string;
   price: number;
   category: string;
+  stock?: number;
   isAvailable?: boolean;
 }
 
@@ -44,12 +49,14 @@ export interface UpdateProductInput {
   name?: string;
   price?: number;
   category?: string;
+  stock?: number;
   isAvailable?: boolean;
 }
 
 export interface ProductFilter {
   category?: string;
   onlyAvailable?: boolean;
+  lowStockOnly?: boolean;
   search?: string;
 }
 

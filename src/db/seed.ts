@@ -1,19 +1,23 @@
 import { runTransaction } from './migrations';
-import type { CreateProductInput, DatabaseSession } from '../types/database';
+import {
+  DEFAULT_STARTER_STOCK,
+  type CreateProductInput,
+  type DatabaseSession,
+} from '../types/database';
 
 export const SAMPLE_PRODUCTS: readonly CreateProductInput[] = [
-  { name: 'Kopi Hitam', price: 4000, category: 'Kopi', isAvailable: true },
-  { name: 'Kopi Susu', price: 6000, category: 'Kopi', isAvailable: true },
-  { name: 'Kopi Tubruk', price: 5000, category: 'Kopi', isAvailable: true },
-  { name: 'Es Teh Manis', price: 3000, category: 'Minuman Lain', isAvailable: true },
-  { name: 'Es Jeruk', price: 5000, category: 'Minuman Lain', isAvailable: true },
-  { name: 'Indomie Goreng', price: 8000, category: 'Makanan', isAvailable: true },
-  { name: 'Indomie Kuah Telur', price: 11000, category: 'Makanan', isAvailable: true },
-  { name: 'Gorengan', price: 2000, category: 'Makanan', isAvailable: true },
-  { name: 'Surya 12', price: 26000, category: 'Rokok', isAvailable: true },
-  { name: 'Sampoerna Mild 16', price: 35000, category: 'Rokok', isAvailable: false },
-  { name: 'Kerupuk', price: 2000, category: 'Lainnya', isAvailable: true },
-  { name: 'Tisu Saku', price: 3000, category: 'Lainnya', isAvailable: true },
+  { name: 'Kopi Hitam', price: 4000, category: 'Kopi', stock: 20, isAvailable: true },
+  { name: 'Kopi Susu', price: 6000, category: 'Kopi', stock: 20, isAvailable: true },
+  { name: 'Kopi Tubruk', price: 5000, category: 'Kopi', stock: 20, isAvailable: true },
+  { name: 'Es Teh Manis', price: 3000, category: 'Minuman Lain', stock: 20, isAvailable: true },
+  { name: 'Es Jeruk', price: 5000, category: 'Minuman Lain', stock: 20, isAvailable: true },
+  { name: 'Indomie Goreng', price: 8000, category: 'Makanan', stock: 20, isAvailable: true },
+  { name: 'Indomie Kuah Telur', price: 11000, category: 'Makanan', stock: 20, isAvailable: true },
+  { name: 'Gorengan', price: 2000, category: 'Makanan', stock: 20, isAvailable: true },
+  { name: 'Surya 12', price: 26000, category: 'Rokok', stock: 20, isAvailable: true },
+  { name: 'Sampoerna Mild 16', price: 35000, category: 'Rokok', stock: 0, isAvailable: false },
+  { name: 'Kerupuk', price: 2000, category: 'Lainnya', stock: 20, isAvailable: true },
+  { name: 'Tisu Saku', price: 3000, category: 'Lainnya', stock: 20, isAvailable: true },
 ];
 
 export async function seedSampleProducts(db: DatabaseSession): Promise<boolean> {
@@ -34,9 +38,11 @@ export async function seedSampleProducts(db: DatabaseSession): Promise<boolean> 
     }
 
     for (const item of SAMPLE_PRODUCTS) {
+      const available = item.isAvailable !== false;
+      const initialStock = item.stock ?? (available ? DEFAULT_STARTER_STOCK : 0);
       await tx.runAsync(
-        'INSERT INTO products (name, price, category, is_available) VALUES (?, ?, ?, ?)',
-        [item.name, item.price, item.category, item.isAvailable === false ? 0 : 1]
+        'INSERT INTO products (name, price, category, stock, is_available) VALUES (?, ?, ?, ?, ?)',
+        [item.name, item.price, item.category, initialStock, available ? 1 : 0]
       );
     }
 

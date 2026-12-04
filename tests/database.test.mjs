@@ -62,6 +62,7 @@ const {
   listProducts,
   listCategories,
   updateProduct,
+  setProductStock,
   deleteProduct,
 } = await import('../src/repositories/productRepository.ts');
 const {
@@ -681,12 +682,21 @@ test('night mode palette follows DESIGN.md Section 8, preserves white receipt, a
 test('payOrder supports QRIS vs Tunai, migrates v1 paid orders to cash, and splits report totals accurately', async () => {
   const db = createTestDb();
 
-  // Simulate an existing v1 database before payment_method column existed.
+  // Simulate an existing v1 database before payment_method, updated_at, and stock columns existed.
   await MIGRATIONS[0].up(db);
   await db.execAsync('PRAGMA user_version = 1;');
 
-  const kopi = await createProduct(db, { name: 'Kopi Hitam', price: 4000, category: 'Kopi' });
-  const mie = await createProduct(db, { name: 'Indomie', price: 8000, category: 'Makanan' });
+  const kopiRes = await db.runAsync(
+    "INSERT INTO products (name, price, category, is_available) VALUES ('Kopi Hitam', 4000, 'Kopi', 1)"
+  );
+  const mieRes = await db.runAsync(
+    "INSERT INTO products (name, price, category, is_available) VALUES ('Indomie', 8000, 'Makanan', 1)"
+  );
+  const offRes = await db.runAsync(
+    "INSERT INTO products (name, price, category, is_available) VALUES ('Sampoerna Mild', 35000, 'Rokok', 0)"
+  );
+  const kopi = { id: kopiRes.lastInsertRowId };
+  const mie = { id: mieRes.lastInsertRowId };
 
   const today = { year: 2026, month: 11, day: 29 };
   const range = getLocalDayUtcRange(today);
@@ -700,10 +710,14 @@ test('payOrder supports QRIS vs Tunai, migrates v1 paid orders to cash, and spli
     [t1, t1]
   );
 
-  // Run v2/v3 migrations on the existing v1 database.
+  // Run v2/v3/v4 migrations on the existing v1 database.
   await migrateDatabase(db);
   const versionRow = await db.getFirstAsync('PRAGMA user_version;');
   assert.equal(versionRow.user_version, MIGRATIONS.length);
+
+  // Existing v1 products receive starter stock 20 (available) or 0 (unavailable).
+  assert.equal((await getProductById(db, kopi.id)).stock, 20);
+  assert.equal((await getProductById(db, offRes.lastInsertRowId)).stock, 0);
 
   // Legacy v1 paid order must be backfilled as 'cash' and have null updatedAt.
   const legacyOrder = await getOrderById(db, 1);
@@ -1203,4 +1217,71 @@ test('shift reporting splits 07:00-19:00 morning and 19:00-07:00 night across mi
     weeklyReport.dailyBreakdown.map((d) => [d.dateKey, d.revenue, d.transactionCount]),
     [['2026-12-04', 30000, 3]]
   );
+});
+
+test('stock inventory deducts on order, blocks at 0, restores on reduce/cancel/delete, and syncs on paid edit', async () => {
+  const db = createTestDb();
+  await migrateDatabase(db);
+
+  await assert.rejects(
+    () => createProduct(db, { name: 'Kopi', price: 4000, category: 'Kopi', stock: -1 }),
+    /bilangan bulat/
+  );
+
+  const surya = await createProduct(db, { name: 'Surya 12', price: 26000, category: 'Rokok', stock: 6 });
+  const kopi = await createProduct(db, { name: 'Kopi Hitam', price: 4000, category: 'Kopi', stock: 10 });
+  const kosong = await createProduct(db, { name: 'Kerupuk', price: 2000, category: 'Lainnya', stock: 0 });
+
+  assert.equal((await listProducts(db, { lowStockOnly: true })).length, 1);
+  assert.equal((await listProducts(db, { onlyAvailable: true })).length, 2);
+
+  const o1 = await createOrder(db, { tableNumber: 1 });
+  // Cannot add out-of-stock product or exceed remaining stock.
+  await assert.rejects(() => addOrderItem(db, o1.id, kosong.id, 1), /sedang habis/);
+  await assert.rejects(() => addOrderItem(db, o1.id, surya.id, 7), /Sisa stok Surya 12 hanya 6/);
+
+  // Adding 2 Surya deducts stock 6 -> 4 (now <= 5 low stock!).
+  let detail = await addOrderItem(db, o1.id, surya.id, 2);
+  assert.equal((await getProductById(db, surya.id)).stock, 4);
+  assert.equal((await listProducts(db, { lowStockOnly: true })).length, 2);
+
+  // Increasing item qty 2 -> 5 deducts 3 more (4 -> 1).
+  detail = await updateOrderItemQuantity(db, o1.id, detail.items[0].id, 5);
+  assert.equal((await getProductById(db, surya.id)).stock, 1);
+
+  // Marking 1 item free must NOT double-deduct or falsely return stock.
+  detail = await makeOrderItemFree(db, o1.id, detail.items[0].id, 1);
+  assert.equal((await getProductById(db, surya.id)).stock, 1);
+
+  // Cancelling active order returns all 5 Surya back to stock (1 -> 6).
+  await cancelOrder(db, o1.id);
+  assert.equal((await getProductById(db, surya.id)).stock, 6);
+
+  // Restock via setProductStock.
+  await setProductStock(db, kosong.id, 12);
+  assert.equal((await getProductById(db, kosong.id)).stock, 12);
+
+  // Pay an order with 3 Kopi (10 -> 7), then edit paid order to 5 Kopi (7 -> 5) and +2 Kerupuk (12 -> 10).
+  const o2 = await createOrder(db, { tableNumber: 2 });
+  await addOrderItem(db, o2.id, kopi.id, 3);
+  assert.equal((await getProductById(db, kopi.id)).stock, 7);
+  await payOrder(db, o2.id, { paymentMethod: 'cash', cashReceived: 15000, paidAt: '2026-12-04T10:00:00.000Z' });
+  assert.equal((await getProductById(db, kopi.id)).stock, 7);
+
+  await updatePaidOrder(db, o2.id, {
+    tableNumber: 2,
+    paymentMethod: 'cash',
+    cashReceived: 24000,
+    items: [
+      { productId: kopi.id, productName: kopi.name, unitPrice: kopi.price, quantity: 5 },
+      { productId: kosong.id, productName: kosong.name, unitPrice: kosong.price, quantity: 2 },
+    ],
+  });
+  assert.equal((await getProductById(db, kopi.id)).stock, 5);
+  assert.equal((await getProductById(db, kosong.id)).stock, 10);
+
+  // Deleting the paid order restores 5 Kopi (5 -> 10) and 2 Kerupuk (10 -> 12).
+  await deleteOrder(db, o2.id);
+  assert.equal((await getProductById(db, kopi.id)).stock, 10);
+  assert.equal((await getProductById(db, kosong.id)).stock, 12);
 });
