@@ -415,6 +415,36 @@ export default function TableFloorPlanScreen() {
               color={takeawayOrders.length > 0 ? colors.onKopi : colors.arang}
             />
           </Pressable>
+
+          <Pressable
+            style={({ pressed }) => [
+              styles.equipmentCard,
+              pressed && styles.tableTileEmptyPressed,
+            ]}
+            onPress={() => router.push('/equipment')}
+            accessibilityRole="button"
+            accessibilityLabel="Inventaris Alat dan Barang Pakai, terpisah dari kasir"
+          >
+            <View style={styles.takeawayInfo}>
+              <View style={styles.takeawayTitleRow}>
+                <Ionicons
+                  name="construct-outline"
+                  size={Sizes.iconInline}
+                  color={colors.tintaInk}
+                />
+                <Text style={styles.equipmentTitle}>Inventaris Alat</Text>
+              </View>
+              <Text style={styles.equipmentSubtitle}>
+                Barang pakai & alat warkop (terpisah dari kasir)
+              </Text>
+            </View>
+
+            <Ionicons
+              name="chevron-forward"
+              size={Sizes.iconButton}
+              color={colors.tintaInk}
+            />
+          </Pressable>
         </ScrollView>
       )}
 
@@ -680,6 +710,27 @@ const createStyles = (colors: ThemeColors) =>
       ...Typography.labelBold,
       color: colors.onKopi,
       fontVariant: ['tabular-nums'],
+    },
+    equipmentCard: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      minHeight: Sizes.cardRowMinHeight,
+      borderRadius: Radius.card,
+      paddingHorizontal: Spacing.lg,
+      paddingVertical: Spacing.md,
+      gap: Spacing.md,
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.controlBorder,
+    },
+    equipmentTitle: {
+      ...Typography.sectionTitle,
+      color: colors.tintaInk,
+    },
+    equipmentSubtitle: {
+      ...Typography.label,
+      color: colors.abu,
     },
     bottomBar: {
       backgroundColor: colors.putih,

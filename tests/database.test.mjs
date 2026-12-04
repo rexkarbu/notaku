@@ -85,6 +85,15 @@ const {
   cancelOrder,
   deleteOrder,
 } = await import('../src/repositories/orderRepository.ts');
+const {
+  createEquipmentItem,
+  getEquipmentItemById,
+  listEquipmentItems,
+  updateEquipmentItem,
+  adjustEquipmentStock,
+  listEquipmentLogs,
+  deleteEquipmentItem,
+} = await import('../src/repositories/equipmentRepository.ts');
 
 function createTestDb(dbPath = ':memory:') {
   const sqlite = new DatabaseSync(dbPath);
@@ -1284,4 +1293,115 @@ test('stock inventory deducts on order, blocks at 0, restores on reduce/cancel/d
   await deleteOrder(db, o2.id);
   assert.equal((await getProductById(db, kopi.id)).stock, 10);
   assert.equal((await getProductById(db, kosong.id)).stock, 12);
+});
+
+test('equipment inventory tracks tools separately from cashier orders and supports add/reduce logs', async () => {
+  const db = createTestDb();
+  await migrateDatabase(db);
+
+  await assert.rejects(
+    () =>
+      createEquipmentItem(db, {
+        name: 'Gelas',
+        category: 'Alat Minum',
+        unit: 'pcs',
+        quantity: -2,
+      }),
+    /bilangan bulat/
+  );
+
+  const gelas = await createEquipmentItem(db, {
+    name: 'Gelas Kopi',
+    category: 'Alat Minum',
+    unit: 'pcs',
+    quantity: 20,
+    note: 'Rak depan',
+  });
+  const gas = await createEquipmentItem(db, {
+    name: 'Tabung Gas',
+    category: 'Alat Dapur',
+    unit: 'tabung',
+    quantity: 2,
+  });
+
+  assert.equal(gelas.quantity, 20);
+  assert.equal(gelas.unit, 'pcs');
+  assert.equal(gas.quantity, 2);
+
+  // Initial stock > 0 records initial log.
+  let gelasLogs = await listEquipmentLogs(db, gelas.id);
+  assert.equal(gelasLogs.length, 1);
+  assert.equal(gelasLogs[0].delta, 20);
+  assert.equal(gelasLogs[0].balanceAfter, 20);
+  assert.equal(gelasLogs[0].note, 'Stok awal');
+
+  // Adding and reducing stock updates quantity and writes audit logs.
+  const added = await adjustEquipmentStock(db, gelas.id, {
+    delta: 5,
+    note: 'Beli baru',
+  });
+  assert.equal(added.quantity, 25);
+
+  const reduced = await adjustEquipmentStock(db, gelas.id, {
+    delta: -3,
+    note: 'Pecah 3',
+  });
+  assert.equal(reduced.quantity, 22);
+
+  // Rejects zero delta and over-reduction below 0.
+  await assert.rejects(
+    () => adjustEquipmentStock(db, gelas.id, { delta: 0 }),
+    /selain 0/
+  );
+  await assert.rejects(
+    () => adjustEquipmentStock(db, gelas.id, { delta: -23 }),
+    /melebihi sisa barang/
+  );
+
+  gelasLogs = await listEquipmentLogs(db, gelas.id);
+  assert.equal(gelasLogs.length, 3);
+  assert.deepEqual(
+    gelasLogs.map((entry) => [entry.delta, entry.balanceAfter, entry.note]),
+    [
+      [-3, 22, 'Pecah 3'],
+      [5, 25, 'Beli baru'],
+      [20, 20, 'Stok awal'],
+    ]
+  );
+
+  // Filtering and metadata updates keep quantity intact.
+  await updateEquipmentItem(db, gas.id, {
+    name: 'Tabung Gas 3kg',
+    category: 'Alat Dapur',
+    unit: 'tabung',
+    note: 'Dekat kompor',
+  });
+  assert.equal((await getEquipmentItemById(db, gas.id)).quantity, 2);
+  assert.equal((await listEquipmentItems(db, { category: 'Alat Dapur' })).length, 1);
+  assert.equal((await listEquipmentItems(db, { search: 'gelas' })).length, 1);
+
+  // Cashier orders and sales must NOT change equipment quantities.
+  const kopi = await createProduct(db, {
+    name: 'Kopi Hitam',
+    price: 4000,
+    category: 'Kopi',
+    stock: 10,
+  });
+  const order = await createOrder(db, { tableNumber: 3 });
+  await addOrderItem(db, order.id, kopi.id, 4);
+  await payOrder(db, order.id, {
+    paymentMethod: 'cash',
+    cashReceived: 20000,
+  });
+  const orderCancel = await createOrder(db, { tableNumber: 4 });
+  await addOrderItem(db, orderCancel.id, kopi.id, 1);
+  await cancelOrder(db, orderCancel.id);
+
+  assert.equal((await getEquipmentItemById(db, gelas.id)).quantity, 22);
+  assert.equal((await getEquipmentItemById(db, gas.id)).quantity, 2);
+
+  // Deleting equipment removes item and cascades its logs.
+  assert.equal(await deleteEquipmentItem(db, gas.id), true);
+  assert.equal(await getEquipmentItemById(db, gas.id), null);
+  assert.equal((await listEquipmentLogs(db, gas.id)).length, 0);
 });

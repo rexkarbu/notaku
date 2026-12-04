@@ -189,3 +189,50 @@ export interface DailyReport {
   unpaidOrders: ActiveOrderSummary[];
   unpaidTotal: number;
 }
+
+export interface EquipmentItem {
+  id: number;
+  name: string;
+  category: string;
+  unit: string;
+  quantity: number;
+  note: string | null;
+  updatedAt: string;
+}
+
+export interface EquipmentLog {
+  id: number;
+  equipmentId: number;
+  delta: number;
+  balanceAfter: number;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface CreateEquipmentInput {
+  name: string;
+  category: string;
+  unit?: string;
+  quantity?: number;
+  note?: string | null;
+  updatedAt?: string;
+}
+
+export interface UpdateEquipmentInput {
+  name?: string;
+  category?: string;
+  unit?: string;
+  note?: string | null;
+  updatedAt?: string;
+}
+
+export interface EquipmentFilter {
+  category?: string;
+  search?: string;
+}
+
+export interface AdjustEquipmentInput {
+  delta: number;
+  note?: string | null;
+  createdAt?: string;
+}

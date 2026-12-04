@@ -28,6 +28,21 @@ export const PRODUCT_CATEGORIES = [
   'Lainnya',
 ] as const;
 
+export const EQUIPMENT_CATEGORIES = [
+  'Alat Minum',
+  'Alat Dapur',
+  'Perlengkapan',
+  'Lainnya',
+] as const;
+
+export const EQUIPMENT_UNITS = [
+  'pcs',
+  'buah',
+  'tabung',
+  'galon',
+  'pack',
+] as const;
+
 export type ProductCategory = (typeof PRODUCT_CATEGORIES)[number];
 
 export const Colors = LIGHT_COLORS;

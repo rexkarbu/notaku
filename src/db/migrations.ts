@@ -120,6 +120,41 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    version: 5,
+    up: async (db) => {
+      await db.execAsync(`
+        CREATE TABLE IF NOT EXISTS equipment_items (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+          category TEXT NOT NULL CHECK (length(trim(category)) > 0),
+          unit TEXT NOT NULL DEFAULT 'pcs' CHECK (length(trim(unit)) > 0),
+          quantity INTEGER NOT NULL DEFAULT 0 CHECK (
+            typeof(quantity) = 'integer' AND quantity >= 0
+          ),
+          note TEXT,
+          updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_equipment_category_name
+          ON equipment_items (category, name);
+
+        CREATE TABLE IF NOT EXISTS equipment_logs (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          equipment_id INTEGER NOT NULL REFERENCES equipment_items(id) ON DELETE CASCADE,
+          delta INTEGER NOT NULL CHECK (typeof(delta) = 'integer' AND delta != 0),
+          balance_after INTEGER NOT NULL CHECK (
+            typeof(balance_after) = 'integer' AND balance_after >= 0
+          ),
+          note TEXT,
+          created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_equipment_logs_item_id
+          ON equipment_logs (equipment_id, id DESC);
+      `);
+    },
+  },
 ];
 
 export async function runTransaction<T>(
