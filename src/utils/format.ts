@@ -2,6 +2,7 @@ import type {
   DateRangeFilter,
   OrderWithItems,
   PaymentMethod,
+  ReportShift,
 } from '../types/database';
 
 export interface LocalDateParts {
@@ -9,6 +10,9 @@ export interface LocalDateParts {
   month: number;
   day: number;
 }
+
+export const SHIFT_MORNING_START_HOUR = 7;
+export const SHIFT_NIGHT_START_HOUR = 19;
 
 const MONTH_SHORT_ID = [
   'Jan',
@@ -89,9 +93,89 @@ export function getLocalDayUtcRange(date: LocalDateParts): DateRangeFilter {
   };
 }
 
+export function getOperationalShift(now = new Date()): {
+  date: LocalDateParts;
+  shift: ReportShift;
+} {
+  const hour = now.getHours();
+  const calendarToday = getTodayLocalDate(now);
+  if (hour >= SHIFT_MORNING_START_HOUR && hour < SHIFT_NIGHT_START_HOUR) {
+    return { date: calendarToday, shift: 'morning' };
+  }
+  if (hour >= SHIFT_NIGHT_START_HOUR) {
+    return { date: calendarToday, shift: 'night' };
+  }
+  return { date: shiftLocalDate(calendarToday, -1), shift: 'night' };
+}
+
+export function getPreviousShift(
+  date: LocalDateParts,
+  shift: ReportShift
+): { date: LocalDateParts; shift: ReportShift } {
+  if (shift === 'night') {
+    return { date, shift: 'morning' };
+  }
+  return { date: shiftLocalDate(date, -1), shift: 'night' };
+}
+
+export function getShiftUtcRange(
+  date: LocalDateParts,
+  shift: ReportShift
+): DateRangeFilter {
+  if (shift === 'morning') {
+    const start = new Date(
+      date.year,
+      date.month - 1,
+      date.day,
+      SHIFT_MORNING_START_HOUR,
+      0,
+      0,
+      0
+    );
+    const end = new Date(
+      date.year,
+      date.month - 1,
+      date.day,
+      SHIFT_NIGHT_START_HOUR,
+      0,
+      0,
+      0
+    );
+    return {
+      startIso: start.toISOString(),
+      endIso: end.toISOString(),
+    };
+  }
+
+  const nextDate = shiftLocalDate(date, 1);
+  const start = new Date(
+    date.year,
+    date.month - 1,
+    date.day,
+    SHIFT_NIGHT_START_HOUR,
+    0,
+    0,
+    0
+  );
+  const end = new Date(
+    nextDate.year,
+    nextDate.month - 1,
+    nextDate.day,
+    SHIFT_MORNING_START_HOUR,
+    0,
+    0,
+    0
+  );
+  return {
+    startIso: start.toISOString(),
+    endIso: end.toISOString(),
+  };
+}
+
 export function getLastNDaysLocalRange(
   anchorDate: LocalDateParts,
-  days: number
+  days: number,
+  dayStartHour = 0
 ): {
   startDate: LocalDateParts;
   endDate: LocalDateParts;
@@ -100,8 +184,24 @@ export function getLastNDaysLocalRange(
   const safeDays = Math.max(1, Math.trunc(days));
   const startDate = shiftLocalDate(anchorDate, -(safeDays - 1));
   const afterEndDate = shiftLocalDate(anchorDate, 1);
-  const start = new Date(startDate.year, startDate.month - 1, startDate.day, 0, 0, 0, 0);
-  const end = new Date(afterEndDate.year, afterEndDate.month - 1, afterEndDate.day, 0, 0, 0, 0);
+  const start = new Date(
+    startDate.year,
+    startDate.month - 1,
+    startDate.day,
+    dayStartHour,
+    0,
+    0,
+    0
+  );
+  const end = new Date(
+    afterEndDate.year,
+    afterEndDate.month - 1,
+    afterEndDate.day,
+    dayStartHour,
+    0,
+    0,
+    0
+  );
   return {
     startDate,
     endDate: anchorDate,
@@ -114,7 +214,8 @@ export function getLastNDaysLocalRange(
 
 export function getLocalMonthUtcRange(
   year: number,
-  month: number
+  month: number,
+  dayStartHour = 0
 ): {
   startDate: LocalDateParts;
   endDate: LocalDateParts;
@@ -123,8 +224,8 @@ export function getLocalMonthUtcRange(
   const daysInMonth = new Date(year, month, 0).getDate();
   const startDate: LocalDateParts = { year, month, day: 1 };
   const endDate: LocalDateParts = { year, month, day: daysInMonth };
-  const start = new Date(year, month - 1, 1, 0, 0, 0, 0);
-  const end = new Date(year, month, 1, 0, 0, 0, 0);
+  const start = new Date(year, month - 1, 1, dayStartHour, 0, 0, 0);
+  const end = new Date(year, month, 1, dayStartHour, 0, 0, 0);
   return {
     startDate,
     endDate,
@@ -144,6 +245,23 @@ export function toLocalDateKey(date: LocalDateParts): string {
 export function formatLocalDateShort(date: LocalDateParts): string {
   const monthLabel = MONTH_SHORT_ID[date.month - 1] ?? '';
   return `${date.day} ${monthLabel} ${date.year}`;
+}
+
+export function formatShiftLabel(shift: ReportShift): string {
+  return shift === 'morning' ? 'Shift Pagi' : 'Shift Malam';
+}
+
+export function formatShiftWindow(
+  date: LocalDateParts,
+  shift: ReportShift
+): string {
+  const startMonth = MONTH_SHORT_ID[date.month - 1] ?? '';
+  if (shift === 'morning') {
+    return `${date.day} ${startMonth}, 07:00 - 19:00`;
+  }
+  const nextDate = shiftLocalDate(date, 1);
+  const endMonth = MONTH_SHORT_ID[nextDate.month - 1] ?? '';
+  return `${date.day} ${startMonth} 19:00 - ${nextDate.day} ${endMonth} 07:00`;
 }
 
 export function formatLocalDateWithWeekday(date: LocalDateParts): string {

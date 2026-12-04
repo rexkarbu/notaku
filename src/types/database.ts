@@ -154,7 +154,9 @@ export interface TopSellingProduct {
   revenue: number;
 }
 
-export type ReportPeriodMode = 'daily' | 'weekly' | 'monthly';
+export type ReportShift = 'morning' | 'night';
+
+export type ReportPeriodMode = 'shift' | 'weekly' | 'monthly';
 
 export interface DailyRevenueBucket {
   year: number;

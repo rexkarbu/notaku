@@ -34,11 +34,16 @@ const {
   formatPaymentMethodLabel,
   formatReceiptText,
   formatRupiah,
+  formatShiftWindow,
   formatThousands,
   formatTimeHHmm,
   getLastNDaysLocalRange,
   getLocalDayUtcRange,
   getLocalMonthUtcRange,
+  getOperationalShift,
+  getPreviousShift,
+  getShiftUtcRange,
+  SHIFT_MORNING_START_HOUR,
   parseRupiahInput,
   shiftLocalDate,
   toLocalDateKey,
@@ -1132,4 +1137,70 @@ test('makeOrderItemFree keeps free items in order/receipt/qty without adding rev
   });
   assert.equal(editedPaid.total, 0);
   assert.equal(editedPaid.updatedAt !== null, true);
+});
+
+test('shift reporting splits 07:00-19:00 morning and 19:00-07:00 night across midnight boundaries', async () => {
+  const db = createTestDb();
+  await migrateDatabase(db);
+
+  const kopi = await createProduct(db, { name: 'Kopi Tubruk', price: 5000, category: 'Kopi' });
+
+  // Active shift detection at 02:15 AM on Dec 5 must map to Dec 4 Night Shift (19:00 - 07:00).
+  const lateNightNow = new Date(2026, 11, 5, 2, 15, 0, 0);
+  const activeLate = getOperationalShift(lateNightNow);
+  assert.equal(activeLate.shift, 'night');
+  assert.equal(toLocalDateKey(activeLate.date), '2026-12-04');
+  assert.equal(formatShiftWindow(activeLate.date, 'night'), '4 Des 19:00 - 5 Des 07:00');
+  assert.equal(formatShiftWindow({ year: 2026, month: 12, day: 4 }, 'morning'), '4 Des, 07:00 - 19:00');
+
+  const prevFromNight = getPreviousShift(activeLate.date, activeLate.shift);
+  assert.equal(prevFromNight.shift, 'morning');
+  assert.equal(toLocalDateKey(prevFromNight.date), '2026-12-04');
+
+  const prevFromMorning = getPreviousShift(prevFromNight.date, prevFromNight.shift);
+  assert.equal(prevFromMorning.shift, 'night');
+  assert.equal(toLocalDateKey(prevFromMorning.date), '2026-12-03');
+
+  // Morning shift Dec 4: 07:00..19:00 (08:30 included, 18:59 included, 19:00 excluded).
+  // Night shift Dec 4: 19:00..next day 07:00 (22:15 Dec 4 + 02:30 Dec 5 included, 07:00 Dec 5 excluded).
+  const morningTs = new Date(2026, 11, 4, 8, 30, 0, 0).toISOString();
+  const nightEveningTs = new Date(2026, 11, 4, 22, 15, 0, 0).toISOString();
+  const nightAfterMidnightTs = new Date(2026, 11, 5, 2, 30, 0, 0).toISOString();
+  const nextMorningBoundaryTs = new Date(2026, 11, 5, 7, 0, 0, 0).toISOString();
+
+  const oMorn = await createOrder(db, { tableNumber: 1, createdAt: morningTs });
+  await addOrderItem(db, oMorn.id, kopi.id, 1); // 5.000
+  await payOrder(db, oMorn.id, { paymentMethod: 'cash', cashReceived: 5000, paidAt: morningTs });
+
+  const oNight1 = await createOrder(db, { tableNumber: 2, createdAt: nightEveningTs });
+  await addOrderItem(db, oNight1.id, kopi.id, 2); // 10.000
+  await payOrder(db, oNight1.id, { paymentMethod: 'cash', cashReceived: 10000, paidAt: nightEveningTs });
+
+  const oNight2 = await createOrder(db, { tableNumber: 3, createdAt: nightAfterMidnightTs });
+  await addOrderItem(db, oNight2.id, kopi.id, 3); // 15.000
+  await payOrder(db, oNight2.id, { paymentMethod: 'qris', paidAt: nightAfterMidnightTs });
+
+  const oNextMorn = await createOrder(db, { tableNumber: 4, createdAt: nextMorningBoundaryTs });
+  await addOrderItem(db, oNextMorn.id, kopi.id, 4); // 20.000
+  await payOrder(db, oNextMorn.id, { paymentMethod: 'cash', cashReceived: 20000, paidAt: nextMorningBoundaryTs });
+
+  const dec4 = { year: 2026, month: 12, day: 4 };
+  const morningReport = await getDailyReport(db, getShiftUtcRange(dec4, 'morning'), { useOperationalDay: true });
+  assert.equal(morningReport.totalRevenue, 5000);
+  assert.equal(morningReport.paidTransactionCount, 1);
+
+  const nightReport = await getDailyReport(db, getShiftUtcRange(dec4, 'night'), { useOperationalDay: true });
+  assert.equal(nightReport.totalRevenue, 25000);
+  assert.equal(nightReport.cashRevenue, 10000);
+  assert.equal(nightReport.qrisRevenue, 15000);
+  assert.equal(nightReport.paidTransactionCount, 2);
+
+  // Operational 7-day range anchored on Dec 4 groups Dec 4 Morning + Dec 4 Night (including 02:30 Dec 5) under 2026-12-04.
+  const weekly = getLastNDaysLocalRange(dec4, 7, SHIFT_MORNING_START_HOUR);
+  const weeklyReport = await getDailyReport(db, weekly.range, { useOperationalDay: true });
+  assert.equal(weeklyReport.totalRevenue, 30000);
+  assert.deepEqual(
+    weeklyReport.dailyBreakdown.map((d) => [d.dateKey, d.revenue, d.transactionCount]),
+    [['2026-12-04', 30000, 3]]
+  );
 });

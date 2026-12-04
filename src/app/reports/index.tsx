@@ -26,20 +26,26 @@ import type {
   DailyReport,
   DailyRevenueBucket,
   ReportPeriodMode,
+  ReportShift,
 } from '@/types/database';
 import { consumeFlashMessage } from '@/utils/feedback';
 import {
   type LocalDateParts,
+  SHIFT_MORNING_START_HOUR,
   formatDateRangeShort,
   formatLocalDateShort,
   formatLocalDateWithWeekday,
   formatMonthYearId,
   formatPaymentMethodLabel,
   formatRupiah,
+  formatShiftLabel,
+  formatShiftWindow,
   formatTimeHHmm,
   getLastNDaysLocalRange,
-  getLocalDayUtcRange,
   getLocalMonthUtcRange,
+  getOperationalShift,
+  getPreviousShift,
+  getShiftUtcRange,
   getTodayLocalDate,
   isSameLocalDate,
   shiftLocalDate,
@@ -53,20 +59,24 @@ export default function ReportsScreen() {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
 
-  const [todayDate, setTodayDate] = useState<LocalDateParts>(() =>
-    getTodayLocalDate()
+  const [currentShift, setCurrentShift] = useState<{
+    date: LocalDateParts;
+    shift: ReportShift;
+  }>(() => getOperationalShift());
+  const [periodMode, setPeriodMode] = useState<ReportPeriodMode>('shift');
+  const [selectedDate, setSelectedDate] = useState<LocalDateParts>(
+    () => currentShift.date
   );
-  const [periodMode, setPeriodMode] = useState<ReportPeriodMode>('daily');
-  const [selectedDate, setSelectedDate] = useState<LocalDateParts>(() =>
-    getTodayLocalDate()
+  const [selectedShift, setSelectedShift] = useState<ReportShift>(
+    () => currentShift.shift
   );
   const [selectedMonth, setSelectedMonth] = useState<{
     year: number;
     month: number;
-  }>(() => {
-    const today = getTodayLocalDate();
-    return { year: today.year, month: today.month };
-  });
+  }>(() => ({
+    year: currentShift.date.year,
+    month: currentShift.date.month,
+  }));
   const [datePickerOpen, setDatePickerOpen] = useState(false);
 
   const [report, setReport] = useState<DailyReport | null>(null);
@@ -74,28 +84,40 @@ export default function ReportsScreen() {
   const [error, setError] = useState<string | null>(null);
   const [flashMessage, setFlashMessageState] = useState<string | null>(null);
 
-  const yesterdayDate = useMemo(
-    () => shiftLocalDate(todayDate, -1),
-    [todayDate]
+  const calendarToday = getTodayLocalDate();
+
+  const previousShiftInfo = useMemo(
+    () => getPreviousShift(currentShift.date, currentShift.shift),
+    [currentShift.date, currentShift.shift]
   );
 
-  const isToday = isSameLocalDate(selectedDate, todayDate);
-  const isYesterday = isSameLocalDate(selectedDate, yesterdayDate);
-  const isCustomDate = !isToday && !isYesterday;
+  const isCurrentShift =
+    isSameLocalDate(selectedDate, currentShift.date) &&
+    selectedShift === currentShift.shift;
+  const isPreviousShift =
+    isSameLocalDate(selectedDate, previousShiftInfo.date) &&
+    selectedShift === previousShiftInfo.shift;
+  const isCustomDate = !isCurrentShift && !isPreviousShift;
 
   const weeklyRangeInfo = useMemo(
-    () => getLastNDaysLocalRange(todayDate, 7),
-    [todayDate]
+    () =>
+      getLastNDaysLocalRange(currentShift.date, 7, SHIFT_MORNING_START_HOUR),
+    [currentShift.date]
   );
   const monthlyRangeInfo = useMemo(
-    () => getLocalMonthUtcRange(selectedMonth.year, selectedMonth.month),
+    () =>
+      getLocalMonthUtcRange(
+        selectedMonth.year,
+        selectedMonth.month,
+        SHIFT_MORNING_START_HOUR
+      ),
     [selectedMonth.year, selectedMonth.month]
   );
 
   const canGoNextMonth =
-    selectedMonth.year < todayDate.year ||
-    (selectedMonth.year === todayDate.year &&
-      selectedMonth.month < todayDate.month);
+    selectedMonth.year < calendarToday.year ||
+    (selectedMonth.year === calendarToday.year &&
+      selectedMonth.month < calendarToday.month);
 
   const activeRange = useMemo(() => {
     if (periodMode === 'weekly') {
@@ -104,8 +126,14 @@ export default function ReportsScreen() {
     if (periodMode === 'monthly') {
       return monthlyRangeInfo.range;
     }
-    return getLocalDayUtcRange(selectedDate);
-  }, [monthlyRangeInfo.range, periodMode, selectedDate, weeklyRangeInfo.range]);
+    return getShiftUtcRange(selectedDate, selectedShift);
+  }, [
+    monthlyRangeInfo.range,
+    periodMode,
+    selectedDate,
+    selectedShift,
+    weeklyRangeInfo.range,
+  ]);
 
   const headerPeriodLabel = useMemo(() => {
     if (periodMode === 'weekly') {
@@ -117,15 +145,27 @@ export default function ReportsScreen() {
     if (periodMode === 'monthly') {
       return formatMonthYearId(selectedMonth.year, selectedMonth.month);
     }
-    return formatLocalDateShort(selectedDate);
+    return `${formatLocalDateShort(selectedDate)} · ${
+      selectedShift === 'morning' ? 'Pagi' : 'Malam'
+    }`;
   }, [
     periodMode,
     selectedDate,
     selectedMonth.month,
     selectedMonth.year,
+    selectedShift,
     weeklyRangeInfo.endDate,
     weeklyRangeInfo.startDate,
   ]);
+
+  const shiftWindowSubtitle = useMemo(
+    () =>
+      `${formatShiftLabel(selectedShift)} · ${formatShiftWindow(
+        selectedDate,
+        selectedShift
+      )}`,
+    [selectedDate, selectedShift]
+  );
 
   const loadRequestIdRef = useRef(0);
 
@@ -133,7 +173,9 @@ export default function ReportsScreen() {
     const requestId = ++loadRequestIdRef.current;
     setError(null);
     try {
-      const data = await getDailyReport(db, activeRange);
+      const data = await getDailyReport(db, activeRange, {
+        useOperationalDay: true,
+      });
       if (loadRequestIdRef.current === requestId) {
         setReport(data);
       }
@@ -154,9 +196,12 @@ export default function ReportsScreen() {
       if (pending) {
         setFlashMessageState(pending);
       }
-      const currentToday = getTodayLocalDate();
-      setTodayDate((prev) =>
-        isSameLocalDate(prev, currentToday) ? prev : currentToday
+      const nextShift = getOperationalShift();
+      setCurrentShift((prev) =>
+        prev.shift === nextShift.shift &&
+        isSameLocalDate(prev.date, nextShift.date)
+          ? prev
+          : nextShift
       );
       void loadReport();
     }, [loadReport])
@@ -179,8 +224,31 @@ export default function ReportsScreen() {
   };
 
   const handleSelectDate = (nextDate: LocalDateParts) => {
+    if (isSameLocalDate(nextDate, selectedDate)) {
+      return;
+    }
     setLoading(true);
     setSelectedDate(nextDate);
+  };
+
+  const handleSelectShiftTarget = (
+    nextDate: LocalDateParts,
+    nextShift: ReportShift
+  ) => {
+    if (isSameLocalDate(nextDate, selectedDate) && nextShift === selectedShift) {
+      return;
+    }
+    setLoading(true);
+    setSelectedDate(nextDate);
+    setSelectedShift(nextShift);
+  };
+
+  const handleSelectShiftOnly = (nextShift: ReportShift) => {
+    if (nextShift === selectedShift) {
+      return;
+    }
+    setLoading(true);
+    setSelectedShift(nextShift);
   };
 
   const handleShiftMonth = (delta: number) => {
@@ -203,7 +271,8 @@ export default function ReportsScreen() {
       month: bucket.month,
       day: bucket.day,
     });
-    setPeriodMode('daily');
+    setSelectedShift('morning');
+    setPeriodMode('shift');
   };
 
   const periodDailyRows = useMemo((): DailyRevenueBucket[] => {
@@ -216,7 +285,7 @@ export default function ReportsScreen() {
       );
       const rows: DailyRevenueBucket[] = [];
       for (let offset = 0; offset < 7; offset += 1) {
-        const day = shiftLocalDate(todayDate, -offset);
+        const day = shiftLocalDate(currentShift.date, -offset);
         const key = toLocalDateKey(day);
         rows.push(
           byKey.get(key) ?? {
@@ -234,7 +303,7 @@ export default function ReportsScreen() {
       return rows;
     }
     return report.dailyBreakdown;
-  }, [periodMode, report, todayDate]);
+  }, [currentShift.date, periodMode, report]);
 
   const maxDailyRevenue = useMemo(
     () =>
@@ -287,19 +356,19 @@ export default function ReportsScreen() {
         <Pressable
           style={[
             styles.modeTab,
-            periodMode === 'daily' && styles.modeTabActive,
+            periodMode === 'shift' && styles.modeTabActive,
           ]}
-          onPress={() => handleSelectMode('daily')}
+          onPress={() => handleSelectMode('shift')}
           accessibilityRole="tab"
-          accessibilityState={{ selected: periodMode === 'daily' }}
+          accessibilityState={{ selected: periodMode === 'shift' }}
         >
           <Text
             style={[
               styles.modeTabText,
-              periodMode === 'daily' && styles.modeTabTextActive,
+              periodMode === 'shift' && styles.modeTabTextActive,
             ]}
           >
-            Harian
+            Per Shift
           </Text>
         </Pressable>
 
@@ -343,66 +412,147 @@ export default function ReportsScreen() {
       </View>
 
       <View style={styles.filterBar}>
-        {periodMode === 'daily' ? (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.chipRow}
-          >
-            <Pressable
-              style={[styles.chip, isToday && styles.chipActive]}
-              onPress={() => handleSelectDate(todayDate)}
-              hitSlop={Sizes.hitSlop}
-              accessibilityRole="button"
-              accessibilityState={{ selected: isToday }}
-              accessibilityLabel="Laporan hari ini"
+        {periodMode === 'shift' ? (
+          <View style={styles.shiftFilterGroup}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.chipRow}
             >
-              <Text style={[styles.chipText, isToday && styles.chipTextActive]}>
-                Hari ini
-              </Text>
-            </Pressable>
-
-            <Pressable
-              style={[styles.chip, isYesterday && styles.chipActive]}
-              onPress={() => handleSelectDate(yesterdayDate)}
-              hitSlop={Sizes.hitSlop}
-              accessibilityRole="button"
-              accessibilityState={{ selected: isYesterday }}
-              accessibilityLabel="Laporan kemarin"
-            >
-              <Text
-                style={[styles.chipText, isYesterday && styles.chipTextActive]}
+              <Pressable
+                style={[styles.chip, isCurrentShift && styles.chipActive]}
+                onPress={() =>
+                  handleSelectShiftTarget(currentShift.date, currentShift.shift)
+                }
+                hitSlop={Sizes.hitSlop}
+                accessibilityRole="button"
+                accessibilityState={{ selected: isCurrentShift }}
+                accessibilityLabel="Laporan shift sekarang"
               >
-                Kemarin
-              </Text>
-            </Pressable>
+                <Text
+                  style={[
+                    styles.chipText,
+                    isCurrentShift && styles.chipTextActive,
+                  ]}
+                >
+                  Shift Sekarang
+                </Text>
+              </Pressable>
 
-            <Pressable
-              style={[
-                styles.chip,
-                styles.customDateChip,
-                isCustomDate && styles.chipActive,
-              ]}
-              onPress={() => setDatePickerOpen(true)}
-              hitSlop={Sizes.hitSlop}
-              accessibilityRole="button"
-              accessibilityState={{ selected: isCustomDate }}
-              accessibilityLabel="Pilih tanggal laporan"
-            >
-              <Ionicons
-                name="calendar-outline"
-                size={Sizes.iconInline}
-                color={isCustomDate ? colors.onSolid : colors.arang}
-              />
-              <Text
-                style={[styles.chipText, isCustomDate && styles.chipTextActive]}
+              <Pressable
+                style={[styles.chip, isPreviousShift && styles.chipActive]}
+                onPress={() =>
+                  handleSelectShiftTarget(
+                    previousShiftInfo.date,
+                    previousShiftInfo.shift
+                  )
+                }
+                hitSlop={Sizes.hitSlop}
+                accessibilityRole="button"
+                accessibilityState={{ selected: isPreviousShift }}
+                accessibilityLabel="Laporan shift sebelumnya"
               >
-                {isCustomDate
-                  ? formatLocalDateShort(selectedDate)
-                  : 'Pilih tanggal'}
-              </Text>
-            </Pressable>
-          </ScrollView>
+                <Text
+                  style={[
+                    styles.chipText,
+                    isPreviousShift && styles.chipTextActive,
+                  ]}
+                >
+                  Shift Lalu
+                </Text>
+              </Pressable>
+
+              <Pressable
+                style={[
+                  styles.chip,
+                  styles.customDateChip,
+                  isCustomDate && styles.chipActive,
+                ]}
+                onPress={() => setDatePickerOpen(true)}
+                hitSlop={Sizes.hitSlop}
+                accessibilityRole="button"
+                accessibilityState={{ selected: isCustomDate }}
+                accessibilityLabel="Pilih tanggal shift"
+              >
+                <Ionicons
+                  name="calendar-outline"
+                  size={Sizes.iconInline}
+                  color={isCustomDate ? colors.onSolid : colors.arang}
+                />
+                <Text
+                  style={[styles.chipText, isCustomDate && styles.chipTextActive]}
+                >
+                  {isCustomDate
+                    ? formatLocalDateShort(selectedDate)
+                    : 'Pilih tanggal'}
+                </Text>
+              </Pressable>
+            </ScrollView>
+
+            <View style={styles.shiftToggleRow}>
+              <Pressable
+                style={({ pressed }) => [
+                  styles.shiftButton,
+                  selectedShift === 'morning' && styles.shiftButtonActive,
+                  selectedShift !== 'morning' &&
+                    pressed &&
+                    styles.pressedSurface,
+                ]}
+                onPress={() => handleSelectShiftOnly('morning')}
+                accessibilityRole="button"
+                accessibilityState={{ selected: selectedShift === 'morning' }}
+                accessibilityLabel="Shift Pagi jam 07:00 sampai 19:00"
+              >
+                <Ionicons
+                  name="sunny-outline"
+                  size={Sizes.iconInline}
+                  color={
+                    selectedShift === 'morning'
+                      ? colors.onSolid
+                      : colors.tintaInk
+                  }
+                />
+                <Text
+                  style={[
+                    styles.shiftButtonText,
+                    selectedShift === 'morning' && styles.shiftButtonTextActive,
+                  ]}
+                >
+                  Pagi (07:00 - 19:00)
+                </Text>
+              </Pressable>
+
+              <Pressable
+                style={({ pressed }) => [
+                  styles.shiftButton,
+                  selectedShift === 'night' && styles.shiftButtonActive,
+                  selectedShift !== 'night' && pressed && styles.pressedSurface,
+                ]}
+                onPress={() => handleSelectShiftOnly('night')}
+                accessibilityRole="button"
+                accessibilityState={{ selected: selectedShift === 'night' }}
+                accessibilityLabel="Shift Malam jam 19:00 sampai 07:00"
+              >
+                <Ionicons
+                  name="moon-outline"
+                  size={Sizes.iconInline}
+                  color={
+                    selectedShift === 'night'
+                      ? colors.onSolid
+                      : colors.tintaInk
+                  }
+                />
+                <Text
+                  style={[
+                    styles.shiftButtonText,
+                    selectedShift === 'night' && styles.shiftButtonTextActive,
+                  ]}
+                >
+                  Malam (19:00 - 07:00)
+                </Text>
+              </Pressable>
+            </View>
+          </View>
         ) : periodMode === 'weekly' ? (
           <View style={styles.periodInfoBar}>
             <Text style={styles.periodInfoLabel}>7 hari terakhir</Text>
@@ -491,6 +641,9 @@ export default function ReportsScreen() {
             <Text style={styles.heroValue}>
               {formatRupiah(report.totalRevenue)}
             </Text>
+            {periodMode === 'shift' && (
+              <Text style={styles.shiftWindowText}>{shiftWindowSubtitle}</Text>
+            )}
           </View>
 
           <View style={styles.metricsRow}>
@@ -553,11 +706,11 @@ export default function ReportsScreen() {
             </View>
           </View>
 
-          {periodMode !== 'daily' && (
+          {periodMode !== 'shift' && (
             <View style={styles.section}>
               <Text style={styles.sectionTitle}>Rincian per hari</Text>
               <Text style={styles.sectionNote}>
-                Tap tanggal untuk melihat daftar struk pada hari tersebut.
+                Tap tanggal untuk melihat laporan shift pada hari tersebut.
               </Text>
               {periodDailyRows.length === 0 ? (
                 <View style={styles.emptyCard}>
@@ -632,8 +785,8 @@ export default function ReportsScreen() {
             {report.topProducts.length === 0 ? (
               <View style={styles.emptyCard}>
                 <Text style={styles.emptyText}>
-                  {periodMode === 'daily'
-                    ? 'Belum ada produk terjual di tanggal ini.'
+                  {periodMode === 'shift'
+                    ? 'Belum ada produk terjual di shift ini.'
                     : 'Belum ada produk terjual di periode ini.'}
                 </Text>
               </View>
@@ -657,7 +810,7 @@ export default function ReportsScreen() {
             )}
           </View>
 
-          {(periodMode === 'daily' || report.unpaidOrders.length > 0) && (
+          {(periodMode === 'shift' || report.unpaidOrders.length > 0) && (
             <View style={styles.section}>
               <View style={styles.sectionHeaderRow}>
                 <Text style={styles.sectionTitle}>
@@ -674,7 +827,7 @@ export default function ReportsScreen() {
               {report.unpaidOrders.length === 0 ? (
                 <View style={styles.emptyCard}>
                   <Text style={styles.emptyText}>
-                    Tidak ada pesanan aktif belum dibayar pada tanggal ini.
+                    Tidak ada pesanan aktif belum dibayar pada shift ini.
                   </Text>
                 </View>
               ) : (
@@ -728,7 +881,7 @@ export default function ReportsScreen() {
             </View>
           )}
 
-          {periodMode === 'daily' && (
+          {periodMode === 'shift' && (
             <View style={styles.section}>
               <View style={styles.sectionHeaderRow}>
                 <Text style={styles.sectionTitle}>
@@ -747,7 +900,7 @@ export default function ReportsScreen() {
               {report.paidOrders.length === 0 ? (
                 <View style={styles.emptyCard}>
                   <Text style={styles.emptyText}>
-                    Belum ada penjualan di tanggal ini.
+                    Belum ada penjualan di shift ini.
                   </Text>
                 </View>
               ) : (
@@ -821,7 +974,7 @@ export default function ReportsScreen() {
       <DatePickerModal
         visible={datePickerOpen}
         selectedDate={selectedDate}
-        maxDate={todayDate}
+        maxDate={calendarToday}
         onSelect={handleSelectDate}
         onClose={() => setDatePickerOpen(false)}
       />
@@ -871,6 +1024,43 @@ const createStyles = (colors: ThemeColors) =>
       borderBottomWidth: Sizes.borderWidth,
       borderBottomColor: colors.garis,
       paddingVertical: Spacing.sm,
+    },
+    shiftFilterGroup: {
+      gap: Spacing.sm,
+    },
+    shiftToggleRow: {
+      flexDirection: 'row',
+      paddingHorizontal: Spacing.lg,
+      gap: Spacing.sm,
+    },
+    shiftButton: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      minHeight: Sizes.touchMin,
+      borderRadius: Radius.button,
+      backgroundColor: colors.kertas,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.controlBorder,
+      paddingHorizontal: Spacing.sm,
+      gap: Spacing.xs,
+    },
+    shiftButtonActive: {
+      backgroundColor: colors.tinta,
+      borderColor: colors.tinta,
+    },
+    shiftButtonText: {
+      ...Typography.labelBold,
+      color: colors.arang,
+    },
+    shiftButtonTextActive: {
+      color: colors.onSolid,
+    },
+    shiftWindowText: {
+      ...Typography.labelBold,
+      color: colors.abu,
+      fontVariant: ['tabular-nums'],
     },
     modeTabs: {
       flexDirection: 'row',

@@ -6,8 +6,16 @@ import type {
   DateRangeFilter,
   TopSellingProduct,
 } from '../types/database';
-import { getTodayLocalDate, toLocalDateKey } from '../utils/format';
+import {
+  getOperationalShift,
+  getTodayLocalDate,
+  toLocalDateKey,
+} from '../utils/format';
 import { ORDER_SELECT, type OrderRow, mapOrder } from './orderRepository';
+
+export interface ReportQueryOptions {
+  useOperationalDay?: boolean;
+}
 
 interface TopProductRow {
   product_name: string;
@@ -26,7 +34,8 @@ interface ActiveOrderSummaryRow {
 
 export async function getDailyReport(
   db: DatabaseExecutor,
-  range: DateRangeFilter
+  range: DateRangeFilter,
+  options?: ReportQueryOptions
 ): Promise<DailyReport> {
   const paidRows = await db.getAllAsync<OrderRow>(
     `${ORDER_SELECT}
@@ -84,7 +93,9 @@ export async function getDailyReport(
 
     const paidDate = new Date(order.paidAt ?? order.createdAt);
     if (!Number.isNaN(paidDate.getTime())) {
-      const localParts = getTodayLocalDate(paidDate);
+      const localParts = options?.useOperationalDay
+        ? getOperationalShift(paidDate).date
+        : getTodayLocalDate(paidDate);
       const dateKey = toLocalDateKey(localParts);
       const existing = bucketMap.get(dateKey);
       if (existing) {
