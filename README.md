@@ -8,8 +8,10 @@ Aplikasi kasir Android offline-first untuk satu warkop (18 meja, Tunai dan QRIS)
 - **Pemesanan Cepat, Pindah Meja, Gabung Meja, & Item Gratis:** Tambah item dari katalog dengan sekali tap disertai umpan balik haptic ringan, ubah jumlah dengan stepper, pilih atau pindahkan meja kapan saja selama pesanan masih aktif, gabung dua pesanan aktif saat rombongan menggabungkan meja, tandai satu atau beberapa porsi item sebagai **Gratis (`Rp 0`)** agar tetap tercatat tanpa menambah tagihan, tambah catatan pelanggan, dan batalkan pesanan dengan dialog konfirmasi. Perubahan disimpan langsung ke SQLite agar aman jika aplikasi tertutup paksa.
 - **Pembayaran Tunai / QRIS, Bayar Terpisah (Split Bill), dan Struk:** Pilihan **Tunai** (nominal cepat `Uang Pas`, `10rb`, `20rb`, `50rb`, `100rb` dan hitung kembalian otomatis) atau **QRIS** (nominal pas sekali tap), serta tab **Bayar Terpisah** untuk membayar sebagian item sementara sisa tagihan meja tetap aktif. Struk menampilkan metode pembayaran, nama warkop yang dapat diatur, mendukung **Edit Pesanan** maupun **Hapus** pesanan selesai dengan penanda **Diedit**, dan bisa dibagikan sebagai gambar PNG atau teks melalui share sheet Android.
 - **Katalog Produk & Stok Inventaris:** Tambah, ubah, dan hapus produk (harga disimpan sebagai integer rupiah), pelacakan stok wajib per barang (otomatis berkurang saat masuk pesanan, kembali saat dikurangi/dibatalkan/dihapus, dan tersesuaikan saat edit transaksi lunas), modal atur stok cepat (`+5`, `+10`, `+20`, `-1`/`+1`), filter **Stok Menipis** (`<= 5`), pencarian produk, filter kategori (`Kopi`, `Minuman Lain`, `Makanan`, `Rokok`, `Lainnya`), serta seed 12 produk contoh saat inisialisasi awal.
-- **Inventaris Alat & Barang Pakai (Terpisah dari Kasir):** Catat barang atau peralatan operasional warkop yang tidak dijual ke pelanggan (seperti gelas kopi, sendok, panci, kompor, tabung gas, perlengkapan kebersihan) pada layar khusus **Inventaris Alat**. Stok tidak berubah otomatis oleh transaksi kasir, mendukung tambah (`+`) dan kurang (`-`) cepat maupun via modal beserta alasan dan riwayat perubahan (`equipment_logs`), kategori, serta satuan fleksibel (`pcs`, `buah`, `tabung`, `galon`, `pack`, atau kustom).
-- **Laporan Per Shift, 7 Hari, dan Bulanan:** Tab laporan **Per Shift** terbagi menjadi **Shift Pagi (`07:00 - 19:00`)** dan **Shift Malam (`19:00 - 07:00` lintas tengah malam)** beserta pintasan `Shift Sekarang`, `Shift Lalu`, atau pilih tanggal, ditambah tab **7 Hari** dan **Bulanan**. Menampilkan total omzet (hanya pesanan `paid`), rincian terpisah **Tunai (laci)** vs **QRIS (rekening)**, rincian per hari operasional yang bisa ditap ke detail shift, produk terlaris, pesanan `active` yang belum dibayar, dan pratinjau ulang struk.
+- **Inventaris Alat & Barang Pakai (Terpisah dari Kasir):** Catat barang atau peralatan operasional warkop yang tidak dijual ke pelanggan (seperti gelas kopi, sendok, panci, kompor, tabung gas, perlengkapan kebersihan) pada layar khusus **Inventaris Alat**. Stok tidak berubah otomatis oleh transaksi kasir, mendukung tambah (`+`) dan kurang (`-`) cepat maupun via modal beserta alasan dan riwayat perubahan (`equipment_logs`), serta kategori, satuan fleksibel (`pcs`, `buah`, `tabung`, `galon`, `pack`, atau kustom), dan layar **Riwayat Alat** yang menampilkan semua perubahan lintas barang (filter Hari ini, 7 hari, Semua dan Tambah/Kurang) untuk melacak alat pecah atau hilang. Tiap alat punya **batas hampir habis** (isi 0 untuk menonaktifkan) yang memunculkan tanda **Hampir habis** dan filter khusus di daftar.
+- **Laporan Per Shift, 7 Hari, dan Bulanan:** Tab laporan **Per Shift** terbagi menjadi **Shift Pagi (`07:00 - 19:00`)** dan **Shift Malam (`19:00 - 07:00` lintas tengah malam)** beserta pintasan `Shift Sekarang`, `Shift Lalu`, atau pilih tanggal, ditambah tab **7 Hari** dan **Bulanan**. Menampilkan total omzet (hanya pesanan `paid`), rincian terpisah **Tunai (laci)** vs **QRIS (rekening)**, ringkasan **Kas Keluar & Sisa Laci** (omzet tunai dikurangi belanja laci), rincian per hari operasional yang bisa ditap ke detail shift, produk terlaris, pesanan `active` yang belum dibayar, dan pratinjau ulang struk.
+- **Catatan Kas Keluar & Belanja Warkop:** Catat pengeluaran harian (beli kopi, es batu, galon, gas 3kg, token listrik) pada layar khusus **Kas Keluar & Belanja** (tab **Belanja** di bar bawah layar utama), pilih sumber dana (**Laci Tunai** vs **QRIS / Rekening**) dan kategori, agar laporan tutup shift otomatis menghitung **Sisa tunai di laci** (`Tunai masuk - Belanja laci`) dan selisih bersih periode.
+- **Cadangan & Pemulihan Data:** Layar **Cadangan Data** (ikon awan di header layar utama) membuat satu file `.json` berisi produk, pesanan, laporan, kas keluar, inventaris alat, dan nama warkop, lalu dibagikan lewat share sheet ke Google Drive atau WhatsApp. Pulihkan dengan memilih file tersebut; semua data diganti dalam satu transaksi (gagal berarti data lama tidak berubah) dan menolak file dari versi aplikasi yang lebih baru. Menampilkan waktu cadangan terakhir dan penanda ringan jika sudah 7 hari atau lebih belum mencadangkan data.
 - **Mode Malam (Tema Gelap):** Mengikuti tema sistem perangkat atau diubah manual sekali tap lewat tombol di header layar utama (tersimpan persisten) menggunakan palet gelap sesuai `docs/DESIGN.md` dengan kartu struk tetap putih.
 
 ## Struktur Folder
@@ -28,9 +30,14 @@ Notaku/
 │   ├── app/                  # Rute layar Expo Router
 │   │   ├── _layout.tsx       # Font Plus Jakarta Sans & inisialisasi SQLite
 │   │   ├── index.tsx         # Layar utama: denah 18 meja & Bawa Pulang
+│   │   ├── backup.tsx        # Cadangan dan pemulihan data (file JSON)
 │   │   ├── equipment/
 │   │   │   ├── index.tsx     # Daftar inventaris alat & barang pakai (terpisah dari kasir)
-│   │   │   └── form.tsx      # Form tambah/ubah/hapus alat & riwayat penyesuaian stok
+│   │   │   ├── form.tsx      # Form tambah/ubah/hapus alat & riwayat penyesuaian stok
+│   │   │   └── history.tsx   # Riwayat semua perubahan alat (hari ini, 7 hari, semua)
+│   │   ├── expenses/
+│   │   │   ├── index.tsx     # Daftar kas keluar & belanja warkop (laci tunai vs QRIS)
+│   │   │   └── form.tsx      # Form tambah/ubah/hapus catatan pengeluaran harian
 │   │   ├── orders/
 │   │   │   ├── [id].tsx      # Layar pesanan & rincian item
 │   │   │   ├── edit-paid.tsx # Edit item, meja, catatan, dan pembayaran pesanan selesai
@@ -76,7 +83,7 @@ npx expo start --tunnel
 ## Pemeriksaan dan Unit Test
 
 ```bash
-npm test          # Menjalankan 20 unit test (schema, migrasi, stok produk, inventaris alat terpisah, Tunai/QRIS, split bill, gabung meja, item gratis, edit/hapus transaksi lunas, laporan shift & periode, tema gelap)
+npm test          # Menjalankan 23 unit test (schema, migrasi, stok produk, inventaris alat terpisah, kas keluar & sisa laci, cadangan data & pengingat, Tunai/QRIS, split bill, gabung meja, item gratis, edit/hapus transaksi lunas, laporan shift & periode, tema gelap)
 npm run typecheck # Pemeriksaan tipe TypeScript (tsc --noEmit)
 npm run doctor    # Validasi konfigurasi Expo SDK 58 (expo-doctor)
 ```

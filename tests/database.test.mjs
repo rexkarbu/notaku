@@ -92,8 +92,25 @@ const {
   updateEquipmentItem,
   adjustEquipmentStock,
   listEquipmentLogs,
+  listAllEquipmentLogs,
   deleteEquipmentItem,
 } = await import('../src/repositories/equipmentRepository.ts');
+const { isEquipmentLowStock } = await import('../src/types/database.ts');
+const {
+  BACKUP_REMINDER_DAYS,
+  createBackup,
+  getBackupReminderState,
+  parseBackup,
+  restoreBackup,
+  serializeBackup,
+} = await import('../src/db/backup.ts');
+const {
+  createExpense,
+  getExpenseById,
+  listExpenses,
+  updateExpense,
+  deleteExpense,
+} = await import('../src/repositories/expenseRepository.ts');
 
 function createTestDb(dbPath = ':memory:') {
   const sqlite = new DatabaseSync(dbPath);
@@ -1400,8 +1417,233 @@ test('equipment inventory tracks tools separately from cashier orders and suppor
   assert.equal((await getEquipmentItemById(db, gelas.id)).quantity, 22);
   assert.equal((await getEquipmentItemById(db, gas.id)).quantity, 2);
 
+  // Low-stock threshold: 0 means no reminder.
+  const tabung = await createEquipmentItem(db, {
+    name: 'Tabung Cadangan',
+    category: 'Alat Dapur',
+    unit: 'tabung',
+    quantity: 2,
+    minQuantity: 1,
+  });
+  assert.equal(isEquipmentLowStock(tabung), false);
+  const tabungLow = await adjustEquipmentStock(db, tabung.id, { delta: -1 });
+  assert.equal(isEquipmentLowStock(tabungLow), true);
+  assert.equal((await listEquipmentItems(db, { lowStockOnly: true })).length, 1);
+  assert.equal(isEquipmentLowStock(gelas), false);
+  const tabungRaised = await updateEquipmentItem(db, tabung.id, { minQuantity: 0 });
+  assert.equal(isEquipmentLowStock(tabungRaised), false);
+  assert.equal((await listEquipmentItems(db, { lowStockOnly: true })).length, 0);
+  await deleteEquipmentItem(db, tabung.id);
+
+  // Cross-item history lists newest first and respects date range.
+  const allLogs = await listAllEquipmentLogs(db);
+  assert.equal(allLogs.length, 4);
+  assert.equal(allLogs[0].equipmentName, 'Gelas Kopi');
+  assert.equal(allLogs[0].unit, 'pcs');
+  const emptyRange = await listAllEquipmentLogs(db, {
+    range: { startIso: '2000-01-01T00:00:00.000Z', endIso: '2000-01-02T00:00:00.000Z' },
+  });
+  assert.equal(emptyRange.length, 0);
+
   // Deleting equipment removes item and cascades its logs.
   assert.equal(await deleteEquipmentItem(db, gas.id), true);
   assert.equal(await getEquipmentItemById(db, gas.id), null);
   assert.equal((await listEquipmentLogs(db, gas.id)).length, 0);
+});
+
+test('backup exports all data and restore replaces it atomically, rejecting invalid files', async () => {
+  const source = createTestDb();
+  await migrateDatabase(source);
+  const kopi = await createProduct(source, { name: 'Kopi Hitam', price: 4000, category: 'Kopi', stock: 10 });
+  const order = await createOrder(source, { tableNumber: 5 });
+  await addOrderItem(source, order.id, kopi.id, 3);
+  await payOrder(source, order.id, { paymentMethod: 'cash', cashReceived: 20000, paidAt: '2026-12-04T10:00:00.000Z' });
+  const gelas = await createEquipmentItem(source, { name: 'Gelas', category: 'Alat Minum', unit: 'pcs', quantity: 5, minQuantity: 2 });
+  await adjustEquipmentStock(source, gelas.id, { delta: -1, note: 'Pecah' });
+
+  const text = serializeBackup(await createBackup(source, { warkopName: 'Warkop Uji' }));
+  const parsed = parseBackup(text);
+  assert.equal(parsed.settings.warkopName, 'Warkop Uji');
+
+  // Restore into a database that already holds different data.
+  const target = createTestDb();
+  await migrateDatabase(target);
+  await createProduct(target, { name: 'Data Lama', price: 1000, category: 'Lainnya', stock: 1 });
+  await createEquipmentItem(target, { name: 'Alat Lama', category: 'Lainnya', unit: 'pcs', quantity: 9 });
+
+  const summary = await restoreBackup(target, parsed);
+  assert.deepEqual([summary.products, summary.orders, summary.equipmentItems], [1, 1, 1]);
+  assert.equal((await listProducts(target)).map((p) => p.name).join(), 'Kopi Hitam');
+  const restoredOrder = await getOrderById(target, order.id);
+  assert.equal(restoredOrder.status, 'paid');
+  assert.equal(restoredOrder.total, 12000);
+  assert.equal(restoredOrder.items.length, 1);
+  const restoredGelas = await getEquipmentItemById(target, gelas.id);
+  assert.equal(restoredGelas.quantity, 4);
+  assert.equal(restoredGelas.minQuantity, 2);
+  assert.equal((await listEquipmentLogs(target, gelas.id)).length, 2);
+
+  // New records keep working after restore (ids continue past restored rows).
+  const next = await createProduct(target, { name: 'Teh', price: 3000, category: 'Minuman Lain', stock: 5 });
+  assert.ok(next.id > kopi.id);
+
+  // Invalid files are rejected before touching data.
+  assert.throws(() => parseBackup('bukan json'), /bukan cadangan NotaKu/);
+  assert.throws(() => parseBackup(JSON.stringify({ format: 'lain' })), /bukan cadangan NotaKu/);
+  assert.throws(
+    () => parseBackup(JSON.stringify({ ...parsed, schemaVersion: MIGRATIONS.length + 1 })),
+    /versi aplikasi yang lebih baru/
+  );
+
+  // A row with an unknown column fails and rolls back, leaving current data intact.
+  const corrupt = parseBackup(text);
+  corrupt.tables.products[0].kolom_asing = 1;
+  await assert.rejects(() => restoreBackup(target, corrupt), /kolom kolom_asing/);
+  assert.equal((await listProducts(target)).length, 2);
+
+  // Backups from older schemas (without min_quantity) restore with defaults.
+  const old = parseBackup(text);
+  old.schemaVersion = 5;
+  old.tables.equipment_items.forEach((row) => delete row.min_quantity);
+  await restoreBackup(target, old);
+  assert.equal((await getEquipmentItemById(target, gelas.id)).minQuantity, 0);
+});
+
+test('expenses track daily cash vs qris spending and deduct cash expenses from shift drawer balance', async () => {
+  const db = createTestDb();
+  await migrateDatabase(db);
+
+  await assert.rejects(
+    () =>
+      createExpense(db, {
+        title: 'Es batu',
+        category: 'Bahan Baku',
+        amount: 0,
+      }),
+    /lebih dari 0/
+  );
+  await assert.rejects(
+    () =>
+      createExpense(db, {
+        title: '   ',
+        category: 'Bahan Baku',
+        amount: 5000,
+      }),
+    /tidak boleh kosong/
+  );
+
+  // Create sales inside Morning Shift Dec 4 (07:00 - 19:00 local).
+  const kopi = await createProduct(db, {
+    name: 'Kopi Tubruk',
+    price: 5000,
+    category: 'Kopi',
+    stock: 20,
+  });
+  const oCash = await createOrder(db, { tableNumber: 1 });
+  await addOrderItem(db, oCash.id, kopi.id, 6); // Rp 30.000 cash
+  const cashTime = new Date(2026, 11, 4, 10, 0, 0).toISOString();
+  await payOrder(db, oCash.id, {
+    paymentMethod: 'cash',
+    cashReceived: 50000,
+    paidAt: cashTime,
+  });
+
+  const oQris = await createOrder(db, { tableNumber: 2 });
+  await addOrderItem(db, oQris.id, kopi.id, 4); // Rp 20.000 qris
+  const qrisTime = new Date(2026, 11, 4, 12, 0, 0).toISOString();
+  await payOrder(db, oQris.id, {
+    paymentMethod: 'qris',
+    paidAt: qrisTime,
+  });
+
+  // Record shift expenses: 15.000 from cash drawer, 10.000 from QRIS, plus 50.000 outside shift.
+  const esBatu = await createExpense(db, {
+    title: 'Es batu 2 kantong',
+    category: 'Bahan Baku',
+    amount: 15000,
+    source: 'cash',
+    note: 'Warung sebelah',
+    createdAt: new Date(2026, 11, 4, 11, 0, 0).toISOString(),
+  });
+  const token = await createExpense(db, {
+    title: 'Token listrik',
+    category: 'Utilitas',
+    amount: 10000,
+    source: 'qris',
+    createdAt: new Date(2026, 11, 4, 15, 0, 0).toISOString(),
+  });
+  const nextDayExpense = await createExpense(db, {
+    title: 'Kopi bubuk',
+    category: 'Bahan Baku',
+    amount: 50000,
+    source: 'cash',
+    createdAt: new Date(2026, 11, 5, 9, 0, 0).toISOString(),
+  });
+
+  assert.equal((await listExpenses(db, { source: 'cash' })).length, 2);
+  assert.equal((await listExpenses(db, { search: 'token' })).length, 1);
+
+  const shiftRange = getShiftUtcRange({ year: 2026, month: 12, day: 4 }, 'morning');
+  const shiftReport = await getDailyReport(db, shiftRange);
+  assert.equal(shiftReport.totalRevenue, 50000);
+  assert.equal(shiftReport.cashRevenue, 30000);
+  assert.equal(shiftReport.qrisRevenue, 20000);
+  assert.equal(shiftReport.cashExpenses, 15000);
+  assert.equal(shiftReport.qrisExpenses, 10000);
+  assert.equal(shiftReport.totalExpenses, 25000);
+  assert.equal(shiftReport.netCashInDrawer, 15000); // 30.000 cash in - 15.000 cash out
+  assert.equal(shiftReport.netTotal, 25000); // 50.000 revenue - 25.000 total expenses
+  assert.equal(shiftReport.expenses.length, 2);
+
+  // Updating expense updates net cash in drawer; deleting removes it.
+  await updateExpense(db, esBatu.id, { amount: 20000 });
+  const updatedReport = await getDailyReport(db, shiftRange);
+  assert.equal(updatedReport.netCashInDrawer, 10000);
+
+  await deleteExpense(db, token.id);
+  await deleteExpense(db, nextDayExpense.id);
+  assert.equal(await getExpenseById(db, token.id), null);
+
+  // Backup also round-trips expenses cleanly.
+  const backupFile = parseBackup(serializeBackup(await createBackup(db)));
+  assert.equal(backupFile.tables.expenses.length, 1);
+  const target = createTestDb();
+  await migrateDatabase(target);
+  const summary = await restoreBackup(target, backupFile);
+  assert.equal(summary.expenses, 1);
+  assert.equal((await listExpenses(target))[0].title, 'Es batu 2 kantong');
+});
+
+test('backup reminder triggers after 7 days or when never backed up with data', () => {
+  const now = new Date('2026-12-10T12:00:00.000Z');
+
+  assert.deepEqual(
+    getBackupReminderState(null, { hasData: false, now }),
+    { needed: false, daysSince: null }
+  );
+  assert.deepEqual(
+    getBackupReminderState(null, { hasData: true, now }),
+    { needed: true, daysSince: null }
+  );
+
+  // 3 days since backup: no reminder yet.
+  assert.deepEqual(
+    getBackupReminderState('2026-12-07T10:00:00.000Z', { hasData: true, now }),
+    { needed: false, daysSince: 3 }
+  );
+
+  // Exactly BACKUP_REMINDER_DAYS (7) elapsed: trigger reminder.
+  const sevenDaysAgo = new Date(
+    now.getTime() - BACKUP_REMINDER_DAYS * 24 * 60 * 60 * 1000
+  ).toISOString();
+  assert.deepEqual(
+    getBackupReminderState(sevenDaysAgo, { hasData: true, now }),
+    { needed: true, daysSince: BACKUP_REMINDER_DAYS }
+  );
+
+  // Corrupted timestamp safely falls back to reminding when data exists.
+  assert.deepEqual(
+    getBackupReminderState('invalid-date', { hasData: true, now }),
+    { needed: true, daysSince: null }
+  );
 });

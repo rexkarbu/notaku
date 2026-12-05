@@ -11,6 +11,7 @@ import {
   getTodayLocalDate,
   toLocalDateKey,
 } from '../utils/format';
+import { listExpenses } from './expenseRepository';
 import { ORDER_SELECT, type OrderRow, mapOrder } from './orderRepository';
 
 export interface ReportQueryOptions {
@@ -139,6 +140,19 @@ export async function getDailyReport(
 
   const unpaidTotal = unpaidOrders.reduce((sum, order) => sum + order.total, 0);
 
+  const expenses = await listExpenses(db, { range });
+  let totalExpenses = 0;
+  let cashExpenses = 0;
+  let qrisExpenses = 0;
+  for (const expense of expenses) {
+    totalExpenses += expense.amount;
+    if (expense.source === 'qris') {
+      qrisExpenses += expense.amount;
+    } else {
+      cashExpenses += expense.amount;
+    }
+  }
+
   return {
     totalRevenue,
     cashRevenue,
@@ -146,6 +160,12 @@ export async function getDailyReport(
     qrisRevenue,
     qrisTransactionCount,
     paidTransactionCount: paidOrders.length,
+    totalExpenses,
+    cashExpenses,
+    qrisExpenses,
+    netCashInDrawer: cashRevenue - cashExpenses,
+    netTotal: totalRevenue - totalExpenses,
+    expenses,
     topProducts,
     dailyBreakdown,
     paidOrders,

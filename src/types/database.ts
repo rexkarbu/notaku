@@ -176,6 +176,43 @@ export interface DailyRevenueBucket {
   transactionCount: number;
 }
 
+export type ExpenseSource = 'cash' | 'qris';
+
+export interface Expense {
+  id: number;
+  title: string;
+  category: string;
+  amount: number;
+  source: ExpenseSource;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface CreateExpenseInput {
+  title: string;
+  category: string;
+  amount: number;
+  source?: ExpenseSource;
+  note?: string | null;
+  createdAt?: string;
+}
+
+export interface UpdateExpenseInput {
+  title?: string;
+  category?: string;
+  amount?: number;
+  source?: ExpenseSource;
+  note?: string | null;
+  createdAt?: string;
+}
+
+export interface ExpenseFilter {
+  category?: string;
+  source?: ExpenseSource;
+  range?: DateRangeFilter;
+  search?: string;
+}
+
 export interface DailyReport {
   totalRevenue: number;
   cashRevenue: number;
@@ -183,6 +220,12 @@ export interface DailyReport {
   qrisRevenue: number;
   qrisTransactionCount: number;
   paidTransactionCount: number;
+  totalExpenses: number;
+  cashExpenses: number;
+  qrisExpenses: number;
+  netCashInDrawer: number;
+  netTotal: number;
+  expenses: Expense[];
   topProducts: TopSellingProduct[];
   dailyBreakdown: DailyRevenueBucket[];
   paidOrders: Order[];
@@ -196,6 +239,7 @@ export interface EquipmentItem {
   category: string;
   unit: string;
   quantity: number;
+  minQuantity: number;
   note: string | null;
   updatedAt: string;
 }
@@ -209,11 +253,17 @@ export interface EquipmentLog {
   createdAt: string;
 }
 
+export interface EquipmentLogEntry extends EquipmentLog {
+  equipmentName: string;
+  unit: string;
+}
+
 export interface CreateEquipmentInput {
   name: string;
   category: string;
   unit?: string;
   quantity?: number;
+  minQuantity?: number;
   note?: string | null;
   updatedAt?: string;
 }
@@ -222,6 +272,7 @@ export interface UpdateEquipmentInput {
   name?: string;
   category?: string;
   unit?: string;
+  minQuantity?: number;
   note?: string | null;
   updatedAt?: string;
 }
@@ -229,10 +280,17 @@ export interface UpdateEquipmentInput {
 export interface EquipmentFilter {
   category?: string;
   search?: string;
+  lowStockOnly?: boolean;
 }
 
 export interface AdjustEquipmentInput {
   delta: number;
   note?: string | null;
   createdAt?: string;
+}
+
+export function isEquipmentLowStock(
+  item: Pick<EquipmentItem, 'quantity' | 'minQuantity'>
+): boolean {
+  return item.minQuantity > 0 && item.quantity <= item.minQuantity;
 }

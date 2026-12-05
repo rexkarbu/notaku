@@ -13,6 +13,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { DatePickerModal } from '@/components/DatePickerModal';
+import { type BackupReminderState, getBackupReminderState } from '@/db';
 import {
   Radius,
   Sizes,
@@ -29,10 +30,12 @@ import type {
   ReportShift,
 } from '@/types/database';
 import { consumeFlashMessage } from '@/utils/feedback';
+import { getLastBackupAt } from '@/utils/settings';
 import {
   type LocalDateParts,
   SHIFT_MORNING_START_HOUR,
   formatDateRangeShort,
+  formatDateTimeId,
   formatLocalDateShort,
   formatLocalDateWithWeekday,
   formatMonthYearId,
@@ -83,6 +86,10 @@ export default function ReportsScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [flashMessage, setFlashMessageState] = useState<string | null>(null);
+  const [backupReminder, setBackupReminder] = useState<BackupReminderState>({
+    needed: false,
+    daysSince: null,
+  });
 
   const calendarToday = getTodayLocalDate();
 
@@ -176,8 +183,16 @@ export default function ReportsScreen() {
       const data = await getDailyReport(db, activeRange, {
         useOperationalDay: true,
       });
+      const lastBackupAt = await getLastBackupAt();
       if (loadRequestIdRef.current === requestId) {
         setReport(data);
+        const hasActivity =
+          data.paidTransactionCount > 0 ||
+          data.unpaidOrders.length > 0 ||
+          data.expenses.length > 0;
+        setBackupReminder(
+          getBackupReminderState(lastBackupAt, { hasData: hasActivity })
+        );
       }
     } catch {
       if (loadRequestIdRef.current === requestId) {
@@ -646,6 +661,34 @@ export default function ReportsScreen() {
             )}
           </View>
 
+          {backupReminder.needed && (
+            <Pressable
+              style={({ pressed }) => [
+                styles.backupReminderCard,
+                pressed && styles.pressedSurface,
+              ]}
+              onPress={() => router.push('/backup')}
+              accessibilityRole="button"
+              accessibilityLabel="Cadangkan data sekarang"
+            >
+              <Ionicons
+                name="cloud-upload-outline"
+                size={Sizes.iconInline}
+                color={colors.kopiBorder}
+              />
+              <Text style={styles.backupReminderText}>
+                {backupReminder.daysSince === null
+                  ? 'Data belum pernah dicadangkan. Ketuk untuk simpan ke Drive/WA.'
+                  : `Sudah ${backupReminder.daysSince} hari belum cadangkan data. Ketuk untuk backup.`}
+              </Text>
+              <Ionicons
+                name="chevron-forward"
+                size={Sizes.iconInline}
+                color={colors.kopiBorder}
+              />
+            </Pressable>
+          )}
+
           <View style={styles.metricsRow}>
             <View style={styles.metricCard}>
               <View style={styles.methodHeaderRow}>
@@ -704,6 +747,107 @@ export default function ReportsScreen() {
                 {report.unpaidOrders.length} aktif
               </Text>
             </View>
+          </View>
+
+          <View style={styles.drawerCard}>
+            <View style={styles.drawerHeaderRow}>
+              <Text style={styles.sectionTitle}>Kas Keluar & Sisa Laci</Text>
+              <Pressable
+                style={({ pressed }) => [
+                  styles.drawerActionBtn,
+                  pressed && styles.pressedSurface,
+                ]}
+                onPress={() => router.push('/expenses')}
+                accessibilityRole="button"
+                accessibilityLabel="Kelola catatan kas keluar"
+              >
+                <Text style={styles.drawerActionText}>Kelola</Text>
+                <Ionicons
+                  name="chevron-forward"
+                  size={Sizes.iconBadge}
+                  color={colors.tintaInk}
+                />
+              </Pressable>
+            </View>
+
+            <View style={styles.drawerRow}>
+              <Text style={styles.drawerLabel}>Tunai masuk (lunas)</Text>
+              <Text style={styles.drawerPositive}>
+                {formatRupiah(report.cashRevenue)}
+              </Text>
+            </View>
+
+            <View style={styles.drawerRow}>
+              <Text style={styles.drawerLabel}>Belanja dari laci tunai</Text>
+              <Text style={styles.drawerNegative}>
+                -{formatRupiah(report.cashExpenses)}
+              </Text>
+            </View>
+
+            <View style={styles.drawerDivider} />
+
+            <View style={styles.drawerRow}>
+              <Text style={styles.drawerNetLabel}>Sisa tunai di laci</Text>
+              <Text
+                style={[
+                  styles.drawerNetValue,
+                  report.netCashInDrawer < 0 && styles.drawerNegative,
+                ]}
+              >
+                {formatRupiah(report.netCashInDrawer)}
+              </Text>
+            </View>
+
+            {report.qrisExpenses > 0 && (
+              <View style={styles.drawerRow}>
+                <Text style={styles.drawerLabel}>Belanja dari QRIS</Text>
+                <Text style={styles.drawerNegative}>
+                  -{formatRupiah(report.qrisExpenses)}
+                </Text>
+              </View>
+            )}
+
+            <View style={styles.drawerRow}>
+              <Text style={styles.drawerLabel}>Omzet dikurangi semua belanja</Text>
+              <Text style={styles.drawerSummaryValue}>
+                {formatRupiah(report.netTotal)}
+              </Text>
+            </View>
+
+            {report.expenses.length > 0 && (
+              <View style={styles.drawerExpenseList}>
+                {report.expenses.map((expense) => (
+                  <Pressable
+                    key={expense.id}
+                    style={({ pressed }) => [
+                      styles.drawerExpenseRow,
+                      pressed && styles.pressedSurface,
+                    ]}
+                    onPress={() =>
+                      router.push({
+                        pathname: '/expenses/form',
+                        params: { id: String(expense.id) },
+                      })
+                    }
+                    accessibilityRole="button"
+                    accessibilityLabel={`${expense.title}, ${formatRupiah(expense.amount)}`}
+                  >
+                    <View style={styles.drawerExpenseInfo}>
+                      <Text style={styles.drawerExpenseTitle} numberOfLines={1}>
+                        {expense.title}
+                      </Text>
+                      <Text style={styles.drawerExpenseMeta}>
+                        {expense.source === 'qris' ? 'QRIS' : 'Laci Tunai'} ·{' '}
+                        {formatDateTimeId(expense.createdAt)}
+                      </Text>
+                    </View>
+                    <Text style={styles.drawerNegative}>
+                      -{formatRupiah(expense.amount)}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            )}
           </View>
 
           {periodMode !== 'shift' && (
@@ -1443,5 +1587,121 @@ const createStyles = (colors: ThemeColors) =>
     editedBadgeText: {
       ...Typography.labelBold,
       color: colors.onKopi,
+    },
+    drawerCard: {
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.garis,
+      borderRadius: Radius.card,
+      padding: Spacing.lg,
+      gap: Spacing.sm,
+    },
+    drawerHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: Spacing.sm,
+      marginBottom: Spacing.xs,
+    },
+    drawerActionBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      minHeight: Sizes.chipMinHeight,
+      paddingHorizontal: Spacing.md,
+      borderRadius: Radius.chip,
+      backgroundColor: colors.kertas,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.controlBorder,
+      gap: Spacing.xs,
+    },
+    drawerActionText: {
+      ...Typography.labelBold,
+      color: colors.tintaInk,
+    },
+    drawerRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: Spacing.sm,
+    },
+    drawerLabel: {
+      ...Typography.label,
+      color: colors.abu,
+      flex: 1,
+    },
+    drawerPositive: {
+      ...Typography.bodyBold,
+      color: colors.lunasInk,
+      fontVariant: ['tabular-nums'],
+    },
+    drawerNegative: {
+      ...Typography.bodyBold,
+      color: colors.batalInk,
+      fontVariant: ['tabular-nums'],
+    },
+    drawerDivider: {
+      height: Sizes.borderWidth,
+      backgroundColor: colors.garis,
+    },
+    drawerNetLabel: {
+      ...Typography.bodyBold,
+      color: colors.arang,
+      flex: 1,
+    },
+    drawerNetValue: {
+      ...Typography.sectionTitle,
+      color: colors.lunasInk,
+      fontVariant: ['tabular-nums'],
+    },
+    drawerSummaryValue: {
+      ...Typography.labelBold,
+      color: colors.arang,
+      fontVariant: ['tabular-nums'],
+    },
+    drawerExpenseList: {
+      marginTop: Spacing.xs,
+      borderTopWidth: Sizes.borderWidth,
+      borderTopColor: colors.garis,
+      paddingTop: Spacing.sm,
+      gap: Spacing.xs,
+    },
+    drawerExpenseRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      minHeight: Sizes.touchMin,
+      paddingHorizontal: Spacing.sm,
+      borderRadius: Radius.input,
+      gap: Spacing.sm,
+    },
+    drawerExpenseInfo: {
+      flex: 1,
+      gap: Spacing.xs,
+    },
+    drawerExpenseTitle: {
+      ...Typography.labelBold,
+      color: colors.arang,
+    },
+    drawerExpenseMeta: {
+      ...Typography.caption,
+      color: colors.abu,
+      fontVariant: ['tabular-nums'],
+    },
+    backupReminderCard: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      minHeight: Sizes.touchMin,
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.secondaryBorderWidth,
+      borderColor: colors.kopiBorder,
+      borderRadius: Radius.card,
+      paddingHorizontal: Spacing.md,
+      paddingVertical: Spacing.sm,
+      gap: Spacing.sm,
+    },
+    backupReminderText: {
+      ...Typography.label,
+      color: colors.arang,
+      flex: 1,
     },
   });

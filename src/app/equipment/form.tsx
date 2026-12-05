@@ -73,6 +73,7 @@ export default function EquipmentFormScreen() {
   const [category, setCategory] = useState<string>(EQUIPMENT_CATEGORIES[0]);
   const [unit, setUnit] = useState<string>(EQUIPMENT_UNITS[0]);
   const [quantityText, setQuantityText] = useState('1');
+  const [minText, setMinText] = useState('0');
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -103,6 +104,7 @@ export default function EquipmentFormScreen() {
       setCategory(item.category);
       setUnit(item.unit);
       setNote(item.note ?? '');
+      setMinText(String(item.minQuantity));
       setNotFound(false);
     } catch (err) {
       setError(formatFriendlyError(err, 'Gagal memuat data barang/alat.'));
@@ -140,12 +142,14 @@ export default function EquipmentFormScreen() {
 
     setSaving(true);
     setError(null);
+    const minQuantity = parseRupiahInput(minText) ?? 0;
     try {
       if (isEditMode && equipmentId !== null) {
         await updateEquipmentItem(db, equipmentId, {
           name: trimmedName,
           category,
           unit: trimmedUnit,
+          minQuantity,
           note: note.trim().length > 0 ? note.trim() : null,
         });
         setFlashMessage('Barang/alat diperbarui.');
@@ -161,6 +165,7 @@ export default function EquipmentFormScreen() {
           category,
           unit: trimmedUnit,
           quantity: qty,
+          minQuantity,
           note: note.trim().length > 0 ? note.trim() : null,
         });
         setFlashMessage('Barang/alat ditambahkan.');
@@ -511,6 +516,54 @@ export default function EquipmentFormScreen() {
                 </View>
               </View>
             )}
+
+            <View style={styles.fieldGroup}>
+              <Text style={styles.label}>Batas hampir habis</Text>
+              <View style={styles.stepperRow}>
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.stepperButton,
+                    pressed && styles.backButtonPressed,
+                  ]}
+                  onPress={() =>
+                    setMinText(
+                      String(Math.max(0, (parseRupiahInput(minText) ?? 0) - 1))
+                    )
+                  }
+                  disabled={busy}
+                  accessibilityRole="button"
+                  accessibilityLabel="Kurangi batas hampir habis"
+                >
+                  <Ionicons name="remove" size={Sizes.iconInline} color={colors.arang} />
+                </Pressable>
+                <TextInput
+                  style={styles.qtyInput}
+                  value={minText}
+                  onChangeText={(next) => setMinText(next.replace(/\D/g, ''))}
+                  keyboardType="number-pad"
+                  selectTextOnFocus
+                  editable={!busy}
+                  accessibilityLabel="Batas hampir habis"
+                />
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.stepperButton,
+                    pressed && styles.backButtonPressed,
+                  ]}
+                  onPress={() =>
+                    setMinText(String((parseRupiahInput(minText) ?? 0) + 1))
+                  }
+                  disabled={busy}
+                  accessibilityRole="button"
+                  accessibilityLabel="Tambah batas hampir habis"
+                >
+                  <Ionicons name="add" size={Sizes.iconInline} color={colors.arang} />
+                </Pressable>
+              </View>
+              <Text style={styles.stockHint}>
+                Tampil tanda Hampir habis saat jumlah sama atau di bawah batas ini. Isi 0 jika tidak perlu pengingat.
+              </Text>
+            </View>
 
             <View style={styles.fieldGroup}>
               <Text style={styles.label}>Catatan (opsional)</Text>

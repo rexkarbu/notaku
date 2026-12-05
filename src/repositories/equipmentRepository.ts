@@ -7,6 +7,8 @@ import type {
   EquipmentFilter,
   EquipmentItem,
   EquipmentLog,
+  EquipmentLogEntry,
+  DateRangeFilter,
   SQLiteParam,
   UpdateEquipmentInput,
 } from '../types/database';
@@ -23,6 +25,7 @@ interface EquipmentRow {
   category: string;
   unit: string;
   quantity: number;
+  min_quantity: number;
   note: string | null;
   updated_at: string;
 }
@@ -42,6 +45,7 @@ const EQUIPMENT_COLUMNS = `
   category,
   unit,
   quantity,
+  min_quantity,
   note,
   updated_at
 `;
@@ -62,6 +66,7 @@ function mapEquipmentRow(row: EquipmentRow): EquipmentItem {
     category: row.category,
     unit: row.unit,
     quantity: row.quantity,
+    minQuantity: row.min_quantity,
     note: row.note,
     updatedAt: row.updated_at,
   };
@@ -120,6 +125,10 @@ export async function listEquipmentItems(
     }
   }
 
+  if (filter.lowStockOnly) {
+    conditions.push('min_quantity > 0 AND quantity <= min_quantity');
+  }
+
   const whereClause =
     conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
 
@@ -144,16 +153,20 @@ export async function createEquipmentItem(
   const category = assertNonEmptyText(input.category, 'Kategori');
   const unit = assertNonEmptyText(input.unit ?? 'pcs', 'Satuan');
   const quantity = assertNonNegativeInteger(input.quantity ?? 0, 'Jumlah');
+  const minQuantity = assertNonNegativeInteger(
+    input.minQuantity ?? 0,
+    'Batas hampir habis'
+  );
   const note = normalizeNote(input.note);
   const updatedAt = input.updatedAt ?? new Date().toISOString();
 
   return runTransaction(db, async (tx) => {
     const result = await tx.runAsync(
       `
-        INSERT INTO equipment_items (name, category, unit, quantity, note, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?)
+        INSERT INTO equipment_items (name, category, unit, quantity, min_quantity, note, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
       `,
-      [name, category, unit, quantity, note, updatedAt]
+      [name, category, unit, quantity, minQuantity, note, updatedAt]
     );
 
     const createdId = Number(result.lastInsertRowId);
@@ -200,15 +213,19 @@ export async function updateEquipmentItem(
         : existing.unit;
     const note =
       input.note !== undefined ? normalizeNote(input.note) : existing.note;
+    const minQuantity =
+      input.minQuantity !== undefined
+        ? assertNonNegativeInteger(input.minQuantity, 'Batas hampir habis')
+        : existing.minQuantity;
     const updatedAt = input.updatedAt ?? new Date().toISOString();
 
     await tx.runAsync(
       `
         UPDATE equipment_items
-        SET name = ?, category = ?, unit = ?, note = ?, updated_at = ?
+        SET name = ?, category = ?, unit = ?, min_quantity = ?, note = ?, updated_at = ?
         WHERE id = ?
       `,
-      [name, category, unit, note, updatedAt, id]
+      [name, category, unit, minQuantity, note, updatedAt, id]
     );
 
     const updated = await getEquipmentItemById(tx, id);
@@ -286,6 +303,50 @@ export async function listEquipmentLogs(
   );
 
   return rows.map(mapEquipmentLogRow);
+}
+
+interface EquipmentLogEntryRow extends EquipmentLogRow {
+  equipment_name: string;
+  unit: string;
+}
+
+export async function listAllEquipmentLogs(
+  db: DatabaseExecutor,
+  options: { range?: DateRangeFilter; limit?: number } = {}
+): Promise<EquipmentLogEntry[]> {
+  const params: SQLiteParam[] = [];
+  let whereClause = '';
+  if (options.range) {
+    whereClause = 'WHERE l.created_at >= ? AND l.created_at < ?';
+    params.push(options.range.startIso, options.range.endIso);
+  }
+  const limit =
+    typeof options.limit === 'number' &&
+    Number.isSafeInteger(options.limit) &&
+    options.limit > 0
+      ? options.limit
+      : 200;
+  params.push(limit);
+
+  const rows = await db.getAllAsync<EquipmentLogEntryRow>(
+    `
+      SELECT
+        l.id, l.equipment_id, l.delta, l.balance_after, l.note, l.created_at,
+        i.name AS equipment_name, i.unit AS unit
+      FROM equipment_logs l
+      JOIN equipment_items i ON i.id = l.equipment_id
+      ${whereClause}
+      ORDER BY l.created_at DESC, l.id DESC
+      LIMIT ?
+    `,
+    params
+  );
+
+  return rows.map((row) => ({
+    ...mapEquipmentLogRow(row),
+    equipmentName: row.equipment_name,
+    unit: row.unit,
+  }));
 }
 
 export async function deleteEquipmentItem(

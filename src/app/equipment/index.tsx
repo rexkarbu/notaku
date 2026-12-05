@@ -25,10 +25,26 @@ import {
   Typography,
 } from '@/constants/theme';
 import { useTheme } from '@/context/ThemeContext';
-import { adjustEquipmentStock, listEquipmentItems } from '@/repositories';
-import type { EquipmentItem } from '@/types/database';
+import {
+  adjustEquipmentStock,
+  createEquipmentItem,
+  listEquipmentItems,
+} from '@/repositories';
+import { type EquipmentItem, isEquipmentLowStock } from '@/types/database';
 import { consumeFlashMessage, formatFriendlyError } from '@/utils/feedback';
 import { formatThousands } from '@/utils/format';
+
+const SAMPLE_EQUIPMENT = [
+  { name: 'Gelas kopi', category: 'Alat Minum', unit: 'pcs', quantity: 12 },
+  { name: 'Sendok', category: 'Alat Minum', unit: 'pcs', quantity: 12 },
+  { name: 'Kompor', category: 'Alat Dapur', unit: 'buah', quantity: 1 },
+  { name: 'Tabung gas', category: 'Alat Dapur', unit: 'tabung', quantity: 2 },
+] as const;
+
+interface UndoAction {
+  itemId: number;
+  delta: number;
+}
 
 export default function EquipmentListScreen() {
   const db = useSQLiteContext();
@@ -43,6 +59,8 @@ export default function EquipmentListScreen() {
   const [totalTypes, setTotalTypes] = useState(0);
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
+  const [lowStockOnly, setLowStockOnly] = useState(false);
+  const [lowStockCount, setLowStockCount] = useState(0);
   const [adjustingItem, setAdjustingItem] = useState<EquipmentItem | null>(null);
   const [savingAdjust, setSavingAdjust] = useState(false);
   const [adjustError, setAdjustError] = useState<string | null>(null);
@@ -50,18 +68,25 @@ export default function EquipmentListScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [undoAction, setUndoAction] = useState<UndoAction | null>(null);
+  const [seeding, setSeeding] = useState(false);
 
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const showToast = useCallback((message: string) => {
+  const showToast = useCallback((message: string, undo?: UndoAction) => {
     if (toastTimerRef.current) {
       clearTimeout(toastTimerRef.current);
     }
     setToastMessage(message);
-    toastTimerRef.current = setTimeout(() => {
-      setToastMessage(null);
-      toastTimerRef.current = null;
-    }, 2000);
+    setUndoAction(undo ?? null);
+    toastTimerRef.current = setTimeout(
+      () => {
+        setToastMessage(null);
+        setUndoAction(null);
+        toastTimerRef.current = null;
+      },
+      undo ? 4000 : 2000
+    );
   }, []);
 
   useEffect(() => {
@@ -79,6 +104,7 @@ export default function EquipmentListScreen() {
       const [filtered, allItems] = await Promise.all([
         listEquipmentItems(db, {
           category: selectedCategory ?? undefined,
+          lowStockOnly,
           search: trimmedSearch.length > 0 ? trimmedSearch : undefined,
         }),
         listEquipmentItems(db),
@@ -86,13 +112,14 @@ export default function EquipmentListScreen() {
       setItems(filtered);
       setHasAnyItem(allItems.length > 0);
       setTotalTypes(allItems.length);
+      setLowStockCount(allItems.filter(isEquipmentLowStock).length);
       setTotalUnits(allItems.reduce((sum, entry) => sum + entry.quantity, 0));
     } catch (err) {
       setError(formatFriendlyError(err, 'Gagal memuat daftar barang/alat.'));
     } finally {
       setLoading(false);
     }
-  }, [db, search, selectedCategory]);
+  }, [db, search, selectedCategory, lowStockOnly]);
 
   useFocusEffect(
     useCallback(() => {
@@ -120,12 +147,54 @@ export default function EquipmentListScreen() {
       });
       await loadItems();
       showToast(
-        `${updated.name}: ${formatThousands(updated.quantity)} ${updated.unit}`
+        `${updated.name}: ${formatThousands(updated.quantity)} ${updated.unit}`,
+        { itemId: item.id, delta }
       );
     } catch (err) {
       setError(formatFriendlyError(err, 'Gagal mengubah stok barang/alat.'));
     } finally {
       setQuickBusyId(null);
+    }
+  };
+
+  const handleUndo = async () => {
+    if (!undoAction || quickBusyId !== null) {
+      return;
+    }
+    const action = undoAction;
+    setQuickBusyId(action.itemId);
+    try {
+      const reverted = await adjustEquipmentStock(db, action.itemId, {
+        delta: -action.delta,
+        note: 'Urungkan perubahan cepat',
+      });
+      await loadItems();
+      showToast(
+        `Dibatalkan. ${reverted.name}: ${formatThousands(reverted.quantity)} ${reverted.unit}`
+      );
+    } catch (err) {
+      setError(formatFriendlyError(err, 'Gagal mengurungkan perubahan.'));
+    } finally {
+      setQuickBusyId(null);
+    }
+  };
+
+  const handleSeedSamples = async () => {
+    if (seeding) {
+      return;
+    }
+    setSeeding(true);
+    setError(null);
+    try {
+      for (const sample of SAMPLE_EQUIPMENT) {
+        await createEquipmentItem(db, { ...sample, note: 'Contoh awal, silakan ubah' });
+      }
+      await loadItems();
+      showToast('Contoh alat ditambahkan. Ubah jumlahnya sesuai warkop.');
+    } catch (err) {
+      setError(formatFriendlyError(err, 'Gagal menambahkan contoh alat.'));
+    } finally {
+      setSeeding(false);
     }
   };
 
@@ -155,6 +224,7 @@ export default function EquipmentListScreen() {
 
   const renderItem = ({ item }: { item: EquipmentItem }) => {
     const isEmpty = item.quantity === 0;
+    const isLow = !isEmpty && isEquipmentLowStock(item);
     const isQuickBusy = quickBusyId === item.id;
 
     return (
@@ -196,6 +266,19 @@ export default function EquipmentListScreen() {
                 color={colors.batalInk}
               />
               <Text style={styles.emptyStockText}>Stok habis</Text>
+            </View>
+          )}
+
+          {isLow && (
+            <View style={styles.emptyStockTag}>
+              <Ionicons
+                name="warning"
+                size={Sizes.iconBadge}
+                color={colors.kopiBorder}
+              />
+              <Text style={styles.lowStockText}>
+                Hampir habis (batas {formatThousands(item.minQuantity)} {item.unit})
+              </Text>
             </View>
           )}
         </Pressable>
@@ -293,6 +376,17 @@ export default function EquipmentListScreen() {
         <Text style={styles.headerTitle} numberOfLines={1}>
           Inventaris Alat
         </Text>
+        <Pressable
+          style={({ pressed }) => [
+            styles.backButton,
+            pressed && styles.backButtonPressed,
+          ]}
+          onPress={() => router.push('/equipment/history')}
+          accessibilityRole="button"
+          accessibilityLabel="Buka riwayat semua perubahan alat"
+        >
+          <Ionicons name="time-outline" size={Sizes.iconButton} color={colors.arang} />
+        </Pressable>
       </View>
 
       <View style={styles.summaryBanner}>
@@ -371,6 +465,18 @@ export default function EquipmentListScreen() {
             </Text>
           </Pressable>
 
+          <Pressable
+            style={[styles.chip, lowStockOnly && styles.chipActive]}
+            onPress={() => setLowStockOnly((prev) => !prev)}
+            accessibilityRole="button"
+            accessibilityState={{ selected: lowStockOnly }}
+            accessibilityLabel={`Filter hampir habis, ${lowStockCount} barang`}
+          >
+            <Text style={[styles.chipText, lowStockOnly && styles.chipTextActive]}>
+              Hampir habis ({lowStockCount})
+            </Text>
+          </Pressable>
+
           {EQUIPMENT_CATEGORIES.map((category) => {
             const active = selectedCategory === category;
             return (
@@ -432,6 +538,23 @@ export default function EquipmentListScreen() {
           >
             <Text style={styles.primaryCtaText}>Tambah Barang / Alat</Text>
           </Pressable>
+          <Pressable
+            style={({ pressed }) => [
+              styles.secondaryCta,
+              pressed && styles.stepPressed,
+              seeding && styles.disabledControl,
+            ]}
+            onPress={() => void handleSeedSamples()}
+            disabled={seeding}
+            accessibilityRole="button"
+            accessibilityLabel="Isi contoh gelas, sendok, kompor, dan tabung gas"
+          >
+            <Text style={styles.secondaryCtaText}>
+              {seeding
+                ? 'Mengisi contoh...'
+                : 'Isi contoh: gelas, sendok, kompor, tabung gas'}
+            </Text>
+          </Pressable>
         </View>
       ) : items.length === 0 ? (
         <View style={styles.centerState}>
@@ -477,6 +600,19 @@ export default function EquipmentListScreen() {
           accessibilityLiveRegion="polite"
         >
           <Text style={styles.toastText}>{toastMessage}</Text>
+          {undoAction && (
+            <Pressable
+              style={({ pressed }) => [
+                styles.undoButton,
+                pressed && styles.undoButtonPressed,
+              ]}
+              onPress={() => void handleUndo()}
+              accessibilityRole="button"
+              accessibilityLabel="Urungkan perubahan jumlah"
+            >
+              <Text style={styles.undoText}>Urungkan</Text>
+            </Pressable>
+          )}
         </View>
       )}
 
@@ -731,6 +867,10 @@ const createStyles = (colors: ThemeColors, shadow: ThemeShadow) =>
       ...Typography.caption,
       color: colors.batalInk,
     },
+    lowStockText: {
+      ...Typography.caption,
+      color: colors.kopiBorder,
+    },
     stepperBar: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -807,12 +947,44 @@ const createStyles = (colors: ThemeColors, shadow: ThemeShadow) =>
       borderRadius: Radius.button,
       paddingHorizontal: Spacing.md,
       paddingVertical: Spacing.sm,
+      flexDirection: 'row',
       alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: Spacing.sm,
       ...shadow.floating,
     },
     toastText: {
       ...Typography.label,
       color: colors.toastText,
+      flex: 1,
+    },
+    undoButton: {
+      minHeight: Sizes.touchMin,
+      paddingHorizontal: Spacing.md,
+      borderRadius: Radius.button,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    undoButtonPressed: {
+      backgroundColor: colors.scrim,
+    },
+    undoText: {
+      ...Typography.labelBold,
+      color: colors.kopi,
+    },
+    secondaryCta: {
+      minHeight: Sizes.touchMin,
+      paddingHorizontal: Spacing.lg,
+      borderRadius: Radius.button,
+      borderWidth: Sizes.secondaryBorderWidth,
+      borderColor: colors.tintaInk,
+      backgroundColor: colors.putih,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    secondaryCtaText: {
+      ...Typography.labelBold,
+      color: colors.tintaInk,
       textAlign: 'center',
     },
   });

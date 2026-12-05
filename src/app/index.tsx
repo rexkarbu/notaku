@@ -21,16 +21,49 @@ import {
   Typography,
 } from '@/constants/theme';
 import { useTheme } from '@/context/ThemeContext';
-import { MAX_TABLE_NUMBER, MIN_TABLE_NUMBER } from '@/db';
+import {
+  type BackupReminderState,
+  MAX_TABLE_NUMBER,
+  MIN_TABLE_NUMBER,
+  getBackupReminderState,
+} from '@/db';
 import { listActiveOrders } from '@/repositories';
 import type { ActiveOrderSummary } from '@/types/database';
 import { consumeFlashMessage, formatFriendlyError } from '@/utils/feedback';
 import { formatRupiah } from '@/utils/format';
+import { getLastBackupAt } from '@/utils/settings';
 
 const TABLE_NUMBERS = Array.from(
   { length: MAX_TABLE_NUMBER - MIN_TABLE_NUMBER + 1 },
   (_, index) => MIN_TABLE_NUMBER + index
 );
+
+const NAV_ITEMS = [
+  {
+    route: '/reports',
+    title: 'Laporan',
+    label: 'Buka laporan penjualan',
+    icon: 'bar-chart-outline',
+  },
+  {
+    route: '/products',
+    title: 'Menu',
+    label: 'Buka katalog menu produk',
+    icon: 'restaurant-outline',
+  },
+  {
+    route: '/equipment',
+    title: 'Alat',
+    label: 'Buka inventaris alat dan barang pakai, terpisah dari kasir',
+    icon: 'construct-outline',
+  },
+  {
+    route: '/expenses',
+    title: 'Belanja',
+    label: 'Buka catatan kas keluar dan belanja warkop',
+    icon: 'wallet-outline',
+  },
+] as const;
 
 function chunkRows<T>(items: T[], size: number): T[][] {
   const rows: T[][] = [];
@@ -53,6 +86,10 @@ export default function TableFloorPlanScreen() {
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [backupReminder, setBackupReminder] = useState<BackupReminderState>({
+    needed: false,
+    daysSince: null,
+  });
 
   const openingRef = useRef(false);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -79,8 +116,19 @@ export default function TableFloorPlanScreen() {
   const loadActiveOrders = useCallback(async () => {
     setError(null);
     try {
-      const items = await listActiveOrders(db);
+      const [items, lastBackupAt, orderCountRow] = await Promise.all([
+        listActiveOrders(db),
+        getLastBackupAt(),
+        db.getFirstAsync<{ count: number }>(
+          'SELECT COUNT(*) AS count FROM orders'
+        ),
+      ]);
       setActiveOrders(items);
+      setBackupReminder(
+        getBackupReminderState(lastBackupAt, {
+          hasData: (orderCountRow?.count ?? 0) > 0,
+        })
+      );
     } catch {
       setError('Gagal memuat denah meja. Coba lagi.');
     } finally {
@@ -207,6 +255,27 @@ export default function TableFloorPlanScreen() {
           <Pressable
             style={({ pressed }) => [
               styles.themeButton,
+              backupReminder.needed && styles.backupAlertButton,
+              pressed && styles.menuButtonPressed,
+            ]}
+            onPress={() => router.push('/backup')}
+            accessibilityRole="button"
+            accessibilityLabel={
+              backupReminder.needed
+                ? 'Pengingat cadangan data, tap untuk membuka Cadangan Data'
+                : 'Buka cadangan dan pemulihan data'
+            }
+          >
+            <Ionicons
+              name="cloud-upload-outline"
+              size={Sizes.iconButton}
+              color={backupReminder.needed ? colors.kopiBorder : colors.tintaInk}
+            />
+            {backupReminder.needed && <View style={styles.reminderDot} />}
+          </Pressable>
+          <Pressable
+            style={({ pressed }) => [
+              styles.themeButton,
               pressed && styles.menuButtonPressed,
             ]}
             onPress={toggleMode}
@@ -220,40 +289,6 @@ export default function TableFloorPlanScreen() {
               size={Sizes.iconButton}
               color={isDark ? colors.kopi : colors.tintaInk}
             />
-          </Pressable>
-
-          <Pressable
-            style={({ pressed }) => [
-              styles.menuButton,
-              pressed && styles.menuButtonPressed,
-            ]}
-            onPress={() => router.push('/reports')}
-            accessibilityRole="button"
-            accessibilityLabel="Buka laporan penjualan"
-          >
-            <Ionicons
-              name="bar-chart-outline"
-              size={Sizes.iconInline}
-              color={colors.tintaInk}
-            />
-            <Text style={styles.menuButtonText}>Laporan</Text>
-          </Pressable>
-
-          <Pressable
-            style={({ pressed }) => [
-              styles.menuButton,
-              pressed && styles.menuButtonPressed,
-            ]}
-            onPress={() => router.push('/products')}
-            accessibilityRole="button"
-            accessibilityLabel="Buka katalog menu produk"
-          >
-            <Ionicons
-              name="restaurant-outline"
-              size={Sizes.iconInline}
-              color={colors.tintaInk}
-            />
-            <Text style={styles.menuButtonText}>Menu</Text>
           </Pressable>
         </View>
       </View>
@@ -304,6 +339,34 @@ export default function TableFloorPlanScreen() {
               />
               <Text style={styles.errorBannerText}>{actionError}</Text>
             </View>
+          )}
+
+          {backupReminder.needed && (
+            <Pressable
+              style={({ pressed }) => [
+                styles.backupBanner,
+                pressed && styles.menuButtonPressed,
+              ]}
+              onPress={() => router.push('/backup')}
+              accessibilityRole="button"
+              accessibilityLabel="Buka halaman Cadangan Data"
+            >
+              <Ionicons
+                name="cloud-upload-outline"
+                size={Sizes.iconInline}
+                color={colors.kopiBorder}
+              />
+              <Text style={styles.backupBannerText} numberOfLines={1}>
+                {backupReminder.daysSince === null
+                  ? 'Data belum dicadangkan · Simpan ke Drive/WA'
+                  : `Sudah ${backupReminder.daysSince} hari belum cadangkan data · Ketuk`}
+              </Text>
+              <Ionicons
+                name="chevron-forward"
+                size={Sizes.iconInline}
+                color={colors.kopiBorder}
+              />
+            </Pressable>
           )}
 
           <View style={styles.grid}>
@@ -415,36 +478,6 @@ export default function TableFloorPlanScreen() {
               color={takeawayOrders.length > 0 ? colors.onKopi : colors.arang}
             />
           </Pressable>
-
-          <Pressable
-            style={({ pressed }) => [
-              styles.equipmentCard,
-              pressed && styles.tableTileEmptyPressed,
-            ]}
-            onPress={() => router.push('/equipment')}
-            accessibilityRole="button"
-            accessibilityLabel="Inventaris Alat dan Barang Pakai, terpisah dari kasir"
-          >
-            <View style={styles.takeawayInfo}>
-              <View style={styles.takeawayTitleRow}>
-                <Ionicons
-                  name="construct-outline"
-                  size={Sizes.iconInline}
-                  color={colors.tintaInk}
-                />
-                <Text style={styles.equipmentTitle}>Inventaris Alat</Text>
-              </View>
-              <Text style={styles.equipmentSubtitle}>
-                Barang pakai & alat warkop (terpisah dari kasir)
-              </Text>
-            </View>
-
-            <Ionicons
-              name="chevron-forward"
-              size={Sizes.iconButton}
-              color={colors.tintaInk}
-            />
-          </Pressable>
         </ScrollView>
       )}
 
@@ -454,6 +487,28 @@ export default function TableFloorPlanScreen() {
           { paddingBottom: Math.max(insets.bottom, Spacing.md) },
         ]}
       >
+        <View style={styles.navRow}>
+          {NAV_ITEMS.map((item) => (
+            <Pressable
+              key={item.route}
+              style={({ pressed }) => [
+                styles.navTab,
+                pressed && styles.menuButtonPressed,
+              ]}
+              onPress={() => router.push(item.route)}
+              accessibilityRole="button"
+              accessibilityLabel={item.label}
+            >
+              <Ionicons
+                name={item.icon}
+                size={Sizes.iconButton}
+                color={colors.tintaInk}
+              />
+              <Text style={styles.navTabText}>{item.title}</Text>
+            </Pressable>
+          ))}
+        </View>
+
         <Pressable
           style={({ pressed }) => [
             styles.primaryButton,
@@ -472,7 +527,14 @@ export default function TableFloorPlanScreen() {
         <View
           style={[
             styles.toast,
-            { bottom: Sizes.primaryButtonHeight + Spacing.xl + Spacing.lg + insets.bottom },
+            {
+              bottom:
+                Sizes.primaryButtonHeight +
+                Sizes.navTabHeight +
+                Spacing.xl +
+                Spacing.lg +
+                insets.bottom,
+            },
           ]}
           pointerEvents="none"
           accessibilityLiveRegion="polite"
@@ -524,22 +586,59 @@ const createStyles = (colors: ThemeColors) =>
       justifyContent: 'center',
       alignItems: 'center',
     },
-    menuButton: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      minHeight: Sizes.touchMin,
-      paddingHorizontal: Spacing.md,
-      borderRadius: Radius.button,
-      borderWidth: Sizes.secondaryBorderWidth,
-      borderColor: colors.tintaInk,
-      backgroundColor: colors.putih,
-      gap: Spacing.xs,
-    },
     menuButtonPressed: {
       backgroundColor: colors.surfacePressed,
     },
-    menuButtonText: {
+    backupAlertButton: {
+      borderColor: colors.kopiBorder,
+      borderWidth: Sizes.secondaryBorderWidth,
+    },
+    reminderDot: {
+      position: 'absolute',
+      top: Spacing.xs,
+      right: Spacing.xs,
+      width: Spacing.sm,
+      height: Spacing.sm,
+      borderRadius: Radius.chip,
+      backgroundColor: colors.kopi,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.kopiBorder,
+    },
+    backupBanner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      minHeight: Sizes.touchMin,
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.secondaryBorderWidth,
+      borderColor: colors.kopiBorder,
+      borderRadius: Radius.card,
+      paddingHorizontal: Spacing.md,
+      gap: Spacing.sm,
+    },
+    backupBannerText: {
       ...Typography.labelBold,
+      color: colors.arang,
+      flex: 1,
+    },
+    navRow: {
+      flexDirection: 'row',
+      gap: Spacing.sm,
+      marginBottom: Spacing.sm,
+    },
+    navTab: {
+      flex: 1,
+      minHeight: Sizes.navTabHeight,
+      borderRadius: Radius.button,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.controlBorder,
+      backgroundColor: colors.putih,
+      justifyContent: 'center',
+      alignItems: 'center',
+      gap: Spacing.xs,
+      paddingVertical: Spacing.xs,
+    },
+    navTabText: {
+      ...Typography.caption,
       color: colors.tintaInk,
     },
     summaryBar: {
@@ -711,27 +810,7 @@ const createStyles = (colors: ThemeColors) =>
       color: colors.onKopi,
       fontVariant: ['tabular-nums'],
     },
-    equipmentCard: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      minHeight: Sizes.cardRowMinHeight,
-      borderRadius: Radius.card,
-      paddingHorizontal: Spacing.lg,
-      paddingVertical: Spacing.md,
-      gap: Spacing.md,
-      backgroundColor: colors.putih,
-      borderWidth: Sizes.borderWidth,
-      borderColor: colors.controlBorder,
-    },
-    equipmentTitle: {
-      ...Typography.sectionTitle,
-      color: colors.tintaInk,
-    },
-    equipmentSubtitle: {
-      ...Typography.label,
-      color: colors.abu,
-    },
+
     bottomBar: {
       backgroundColor: colors.putih,
       borderTopWidth: Sizes.borderWidth,

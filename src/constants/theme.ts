@@ -43,6 +43,13 @@ export const EQUIPMENT_UNITS = [
   'pack',
 ] as const;
 
+export const EXPENSE_CATEGORIES = [
+  'Bahan Baku',
+  'Operasional',
+  'Utilitas',
+  'Lainnya',
+] as const;
+
 export type ProductCategory = (typeof PRODUCT_CATEGORIES)[number];
 
 export const Colors = LIGHT_COLORS;
@@ -153,6 +160,7 @@ export const Sizes = {
   calendarCellMinHeight: 44,
   progressBarHeight: 6,
   fabSize: 56,
+  navTabHeight: 56,
   borderWidth: 1,
   secondaryBorderWidth: 1.5,
   iconButton: 24,

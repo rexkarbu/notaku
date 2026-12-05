@@ -9,3 +9,15 @@ export {
   type Migration,
 } from './migrations';
 export { SAMPLE_PRODUCTS, seedSampleProducts } from './seed';
+export {
+  BACKUP_REMINDER_DAYS,
+  createBackup,
+  getBackupReminderState,
+  parseBackup,
+  restoreBackup,
+  serializeBackup,
+  summarizeBackup,
+  type BackupFile,
+  type BackupReminderState,
+  type BackupSummary,
+} from './backup';

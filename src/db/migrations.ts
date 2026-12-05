@@ -155,6 +155,36 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    version: 6,
+    up: async (db) => {
+      await db.execAsync(`
+        ALTER TABLE equipment_items
+          ADD COLUMN min_quantity INTEGER NOT NULL DEFAULT 0 CHECK (
+            typeof(min_quantity) = 'integer' AND min_quantity >= 0
+          );
+      `);
+    },
+  },
+  {
+    version: 7,
+    up: async (db) => {
+      await db.execAsync(`
+        CREATE TABLE IF NOT EXISTS expenses (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          title TEXT NOT NULL CHECK (length(trim(title)) > 0),
+          category TEXT NOT NULL CHECK (length(trim(category)) > 0),
+          amount INTEGER NOT NULL CHECK (typeof(amount) = 'integer' AND amount > 0),
+          source TEXT NOT NULL DEFAULT 'cash' CHECK (source IN ('cash', 'qris')),
+          note TEXT,
+          created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_expenses_created_at
+          ON expenses (created_at DESC, id DESC);
+      `);
+    },
+  },
 ];
 
 export async function runTransaction<T>(
