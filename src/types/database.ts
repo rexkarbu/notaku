@@ -213,6 +213,33 @@ export interface ExpenseFilter {
   search?: string;
 }
 
+export interface CashDeposit {
+  id: number;
+  title: string;
+  amount: number;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface CreateCashDepositInput {
+  title: string;
+  amount: number;
+  note?: string | null;
+  createdAt?: string;
+}
+
+export interface UpdateCashDepositInput {
+  title?: string;
+  amount?: number;
+  note?: string | null;
+  createdAt?: string;
+}
+
+export interface CashDepositFilter {
+  range?: DateRangeFilter;
+  search?: string;
+}
+
 export interface DailyReport {
   totalRevenue: number;
   cashRevenue: number;
@@ -220,11 +247,13 @@ export interface DailyReport {
   qrisRevenue: number;
   qrisTransactionCount: number;
   paidTransactionCount: number;
+  cashDepositsTotal: number;
   totalExpenses: number;
   cashExpenses: number;
   qrisExpenses: number;
   netCashInDrawer: number;
   netTotal: number;
+  cashDeposits: CashDeposit[];
   expenses: Expense[];
   topProducts: TopSellingProduct[];
   dailyBreakdown: DailyRevenueBucket[];

@@ -185,6 +185,23 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    version: 8,
+    up: async (db) => {
+      await db.execAsync(`
+        CREATE TABLE IF NOT EXISTS cash_deposits (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          title TEXT NOT NULL CHECK (length(trim(title)) > 0),
+          amount INTEGER NOT NULL CHECK (typeof(amount) = 'integer' AND amount > 0),
+          note TEXT,
+          created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_cash_deposits_created_at
+          ON cash_deposits (created_at DESC, id DESC);
+      `);
+    },
+  },
 ];
 
 export async function runTransaction<T>(

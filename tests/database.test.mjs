@@ -111,6 +111,13 @@ const {
   updateExpense,
   deleteExpense,
 } = await import('../src/repositories/expenseRepository.ts');
+const {
+  createCashDeposit,
+  getCashDepositById,
+  listCashDeposits,
+  updateCashDeposit,
+  deleteCashDeposit,
+} = await import('../src/repositories/cashDepositRepository.ts');
 
 function createTestDb(dbPath = ':memory:') {
   const sqlite = new DatabaseSync(dbPath);
@@ -1646,4 +1653,85 @@ test('backup reminder triggers after 7 days or when never backed up with data', 
     getBackupReminderState('invalid-date', { hasData: true, now }),
     { needed: true, daysSince: null }
   );
+});
+
+test('cash deposits add drawer float without inflating sales revenue and sync with shift reports & backup', async () => {
+  const db = createTestDb();
+  await migrateDatabase(db);
+
+  await assert.rejects(
+    () => createCashDeposit(db, { title: 'Modal awal', amount: 0 }),
+    /lebih dari 0/
+  );
+  await assert.rejects(
+    () => createCashDeposit(db, { title: '  ', amount: 50000 }),
+    /tidak boleh kosong/
+  );
+
+  const shiftTime = new Date(2026, 11, 4, 8, 30, 0).toISOString();
+  const modalAwal = await createCashDeposit(db, {
+    title: 'Modal awal laci',
+    amount: 100000,
+    note: 'Pecahan 5rb & 10rb',
+    createdAt: shiftTime,
+  });
+  const topUp = await createCashDeposit(db, {
+    title: 'Tambah uang kembalian',
+    amount: 50000,
+    createdAt: new Date(2026, 11, 4, 13, 0, 0).toISOString(),
+  });
+  const otherDay = await createCashDeposit(db, {
+    title: 'Modal besok',
+    amount: 200000,
+    createdAt: new Date(2026, 11, 5, 8, 0, 0).toISOString(),
+  });
+
+  assert.equal((await listCashDeposits(db, { search: 'kembalian' })).length, 1);
+
+  // Add Rp 30.000 cash sale and Rp 15.000 cash expense in the same Dec 4 Morning shift.
+  const kopi = await createProduct(db, {
+    name: 'Kopi Tubruk',
+    price: 5000,
+    category: 'Kopi',
+    stock: 20,
+  });
+  const order = await createOrder(db, { tableNumber: 1 });
+  await addOrderItem(db, order.id, kopi.id, 6);
+  await payOrder(db, order.id, {
+    paymentMethod: 'cash',
+    cashReceived: 50000,
+    paidAt: new Date(2026, 11, 4, 10, 0, 0).toISOString(),
+  });
+  await createExpense(db, {
+    title: 'Es batu',
+    category: 'Bahan Baku',
+    amount: 15000,
+    source: 'cash',
+    createdAt: new Date(2026, 11, 4, 11, 0, 0).toISOString(),
+  });
+
+  const shiftRange = getShiftUtcRange({ year: 2026, month: 12, day: 4 }, 'morning');
+  const report = await getDailyReport(db, shiftRange);
+  assert.equal(report.totalRevenue, 30000);
+  assert.equal(report.netTotal, 15000); // 30.000 revenue - 15.000 expense (deposits do not count as revenue!)
+  assert.equal(report.cashDepositsTotal, 150000); // 100.000 + 50.000
+  assert.equal(report.netCashInDrawer, 165000); // 150.000 modal + 30.000 cash in - 15.000 cash out
+  assert.equal(report.cashDeposits.length, 2);
+
+  await updateCashDeposit(db, modalAwal.id, { amount: 120000 });
+  const afterUpdate = await getDailyReport(db, shiftRange);
+  assert.equal(afterUpdate.netCashInDrawer, 185000);
+
+  await deleteCashDeposit(db, topUp.id);
+  await deleteCashDeposit(db, otherDay.id);
+  assert.equal(await getCashDepositById(db, topUp.id), null);
+
+  // Backup and restore preserve cash_deposits cleanly.
+  const backup = parseBackup(serializeBackup(await createBackup(db)));
+  assert.equal(backup.tables.cash_deposits.length, 1);
+  const restoredDb = createTestDb();
+  await migrateDatabase(restoredDb);
+  const summary = await restoreBackup(restoredDb, backup);
+  assert.equal(summary.cashDeposits, 1);
+  assert.equal((await listCashDeposits(restoredDb))[0].amount, 120000);
 });

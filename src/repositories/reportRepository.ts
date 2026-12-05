@@ -11,6 +11,7 @@ import {
   getTodayLocalDate,
   toLocalDateKey,
 } from '../utils/format';
+import { listCashDeposits } from './cashDepositRepository';
 import { listExpenses } from './expenseRepository';
 import { ORDER_SELECT, type OrderRow, mapOrder } from './orderRepository';
 
@@ -140,7 +141,10 @@ export async function getDailyReport(
 
   const unpaidTotal = unpaidOrders.reduce((sum, order) => sum + order.total, 0);
 
-  const expenses = await listExpenses(db, { range });
+  const [expenses, cashDeposits] = await Promise.all([
+    listExpenses(db, { range }),
+    listCashDeposits(db, { range }),
+  ]);
   let totalExpenses = 0;
   let cashExpenses = 0;
   let qrisExpenses = 0;
@@ -152,6 +156,10 @@ export async function getDailyReport(
       cashExpenses += expense.amount;
     }
   }
+  const cashDepositsTotal = cashDeposits.reduce(
+    (sum, deposit) => sum + deposit.amount,
+    0
+  );
 
   return {
     totalRevenue,
@@ -160,11 +168,13 @@ export async function getDailyReport(
     qrisRevenue,
     qrisTransactionCount,
     paidTransactionCount: paidOrders.length,
+    cashDepositsTotal,
     totalExpenses,
     cashExpenses,
     qrisExpenses,
-    netCashInDrawer: cashRevenue - cashExpenses,
+    netCashInDrawer: cashDepositsTotal + cashRevenue - cashExpenses,
     netTotal: totalRevenue - totalExpenses,
+    cashDeposits,
     expenses,
     topProducts,
     dailyBreakdown,

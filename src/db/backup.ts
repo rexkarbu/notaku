@@ -57,6 +57,7 @@ export const BACKUP_TABLES = [
   'equipment_items',
   'equipment_logs',
   'expenses',
+  'cash_deposits',
 ] as const;
 
 const REQUIRED_TABLES = ['products', 'orders'] as const;
@@ -79,6 +80,7 @@ export interface BackupSummary {
   orders: number;
   equipmentItems: number;
   expenses: number;
+  cashDeposits: number;
 }
 
 export async function createBackup(
@@ -199,6 +201,7 @@ export function summarizeBackup(backup: BackupFile): BackupSummary {
     orders: backup.tables.orders?.length ?? 0,
     equipmentItems: backup.tables.equipment_items?.length ?? 0,
     expenses: backup.tables.expenses?.length ?? 0,
+    cashDeposits: backup.tables.cash_deposits?.length ?? 0,
   };
 }
 

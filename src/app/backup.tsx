@@ -260,7 +260,7 @@ export default function BackupScreen() {
         title="Pulihkan data?"
         message={
           pendingSummary
-            ? `Cadangan ${pendingSummary.exportedAt ? formatDateTimeId(pendingSummary.exportedAt) : 'tanpa tanggal'}: ${formatThousands(pendingSummary.products)} produk, ${formatThousands(pendingSummary.orders)} pesanan, ${formatThousands(pendingSummary.equipmentItems)} alat, ${formatThousands(pendingSummary.expenses)} kas keluar. Semua data saat ini akan diganti dan tidak bisa dikembalikan.`
+            ? `Cadangan ${pendingSummary.exportedAt ? formatDateTimeId(pendingSummary.exportedAt) : 'tanpa tanggal'}: ${formatThousands(pendingSummary.products)} produk, ${formatThousands(pendingSummary.orders)} pesanan, ${formatThousands(pendingSummary.equipmentItems)} alat, ${formatThousands(pendingSummary.expenses)} kas keluar, ${formatThousands(pendingSummary.cashDeposits)} modal laci. Semua data saat ini akan diganti dan tidak bisa dikembalikan.`
             : ''
         }
         confirmLabel="Pulihkan"
