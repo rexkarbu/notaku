@@ -14,7 +14,10 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { CashDepositModal } from '@/components/CashDepositModal';
+import {
+  CashDepositModal,
+  type CashDepositFormPayload,
+} from '@/components/CashDepositModal';
 import {
   Radius,
   Sizes,
@@ -34,9 +37,9 @@ import {
 } from '@/repositories';
 import type {
   CashDeposit,
+  CashDepositDirection,
   DateRangeFilter,
   Expense,
-  ExpenseSource,
 } from '@/types/database';
 import { consumeFlashMessage, formatFriendlyError } from '@/utils/feedback';
 import {
@@ -50,7 +53,7 @@ import {
 } from '@/utils/format';
 
 type PeriodKey = 'shift' | 'today' | 'week' | 'all';
-type FilterKey = 'all' | 'deposit' | ExpenseSource;
+type FilterKey = 'all' | 'in' | 'out' | 'expense';
 
 type DrawerEntry =
   | { kind: 'deposit'; item: CashDeposit }
@@ -65,9 +68,9 @@ const PERIODS: { key: PeriodKey; label: string }[] = [
 
 const FILTERS: { key: FilterKey; label: string }[] = [
   { key: 'all', label: 'Semua' },
-  { key: 'deposit', label: 'Uang Laci (+)' },
-  { key: 'cash', label: 'Laci Tunai (-)' },
-  { key: 'qris', label: 'QRIS (-)' },
+  { key: 'in', label: 'Tambah Saldo (+)' },
+  { key: 'out', label: 'Kurangi Saldo (-)' },
+  { key: 'expense', label: 'Belanja (-)' },
 ];
 
 const ALL_TIME_RANGE: DateRangeFilter = {
@@ -102,12 +105,14 @@ export default function ExpensesScreen() {
   const [search, setSearch] = useState('');
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [deposits, setDeposits] = useState<CashDeposit[]>([]);
-  const [netDrawerCash, setNetDrawerCash] = useState(0);
+  const [cashBalance, setCashBalance] = useState(0);
+  const [qrisBalance, setQrisBalance] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const [depositModalOpen, setDepositModalOpen] = useState(false);
+  const [modalDirection, setModalDirection] = useState<CashDepositDirection>('in');
   const [editingDeposit, setEditingDeposit] = useState<CashDeposit | null>(null);
   const [savingDeposit, setSavingDeposit] = useState(false);
   const [deletingDeposit, setDeletingDeposit] = useState(false);
@@ -147,9 +152,10 @@ export default function ExpensesScreen() {
       ]);
       setExpenses(expenseRows);
       setDeposits(depositRows);
-      setNetDrawerCash(report.netCashInDrawer);
+      setCashBalance(report.netCashInDrawer);
+      setQrisBalance(report.netQrisBalance);
     } catch (err) {
-      setError(formatFriendlyError(err, 'Gagal memuat data kas dan laci.'));
+      setError(formatFriendlyError(err, 'Gagal memuat saldo dan kas kasir.'));
     } finally {
       setLoading(false);
     }
@@ -167,16 +173,16 @@ export default function ExpensesScreen() {
 
   const visibleEntries = useMemo((): DrawerEntry[] => {
     const combined: DrawerEntry[] = [];
-    if (typeFilter === 'all' || typeFilter === 'deposit') {
+    if (typeFilter === 'all' || typeFilter === 'in' || typeFilter === 'out') {
       for (const item of deposits) {
-        combined.push({ kind: 'deposit', item });
+        if (typeFilter === 'all' || item.direction === typeFilter) {
+          combined.push({ kind: 'deposit', item });
+        }
       }
     }
-    if (typeFilter === 'all' || typeFilter === 'cash' || typeFilter === 'qris') {
+    if (typeFilter === 'all' || typeFilter === 'expense') {
       for (const item of expenses) {
-        if (typeFilter === 'all' || item.source === typeFilter) {
-          combined.push({ kind: 'expense', item });
-        }
+        combined.push({ kind: 'expense', item });
       }
     }
     return combined.sort((a, b) =>
@@ -185,23 +191,27 @@ export default function ExpensesScreen() {
   }, [deposits, expenses, typeFilter]);
 
   const summary = useMemo(() => {
-    let totalExpenses = 0;
-    let cashExpenses = 0;
-    for (const item of expenses) {
-      totalExpenses += item.amount;
-      if (item.source === 'cash') {
-        cashExpenses += item.amount;
+    let added = 0;
+    let reduced = 0;
+    for (const item of deposits) {
+      if (item.direction === 'out') {
+        reduced += item.amount;
+      } else {
+        added += item.amount;
       }
     }
-    const totalDeposits = deposits.reduce((sum, item) => sum + item.amount, 0);
-    return { totalExpenses, cashExpenses, totalDeposits };
+    const totalExpenses = expenses.reduce((sum, item) => sum + item.amount, 0);
+    return { added, reduced, totalExpenses };
   }, [deposits, expenses]);
 
-  const handleSaveDeposit = async (data: {
-    title: string;
-    amount: number;
-    note: string | null;
-  }) => {
+  const openNewAdjustment = (dir: CashDepositDirection) => {
+    setDepositError(null);
+    setEditingDeposit(null);
+    setModalDirection(dir);
+    setDepositModalOpen(true);
+  };
+
+  const handleSaveDeposit = async (data: CashDepositFormPayload) => {
     if (savingDeposit || deletingDeposit) {
       return;
     }
@@ -210,17 +220,18 @@ export default function ExpensesScreen() {
     try {
       if (editingDeposit) {
         await updateCashDeposit(db, editingDeposit.id, data);
-        showToast('Catatan uang laci diperbarui.');
+        showToast('Catatan saldo kasir diperbarui.');
       } else {
         await createCashDeposit(db, data);
-        showToast(`Uang laci +${formatRupiah(data.amount)} dicatat.`);
+        const sign = data.direction === 'out' ? '-' : '+';
+        showToast(`Saldo kasir ${sign}${formatRupiah(data.amount)} dicatat.`);
       }
       setDepositModalOpen(false);
       setEditingDeposit(null);
       await loadData();
     } catch (err) {
       setDepositError(
-        formatFriendlyError(err, 'Gagal menyimpan catatan uang laci.')
+        formatFriendlyError(err, 'Gagal menyimpan perubahan saldo kasir.')
       );
     } finally {
       setSavingDeposit(false);
@@ -237,11 +248,11 @@ export default function ExpensesScreen() {
       await deleteCashDeposit(db, id);
       setDepositModalOpen(false);
       setEditingDeposit(null);
-      showToast('Catatan uang laci dihapus.');
+      showToast('Catatan saldo kasir dihapus.');
       await loadData();
     } catch (err) {
       setDepositError(
-        formatFriendlyError(err, 'Gagal menghapus catatan uang laci.')
+        formatFriendlyError(err, 'Gagal menghapus catatan saldo kasir.')
       );
     } finally {
       setDeletingDeposit(false);
@@ -251,6 +262,8 @@ export default function ExpensesScreen() {
   const renderEntry = ({ item: entry }: { item: DrawerEntry }) => {
     if (entry.kind === 'deposit') {
       const deposit = entry.item;
+      const isOut = deposit.direction === 'out';
+      const isQris = deposit.source === 'qris';
       return (
         <Pressable
           style={({ pressed }) => [styles.rowCard, pressed && styles.rowPressed]}
@@ -260,23 +273,38 @@ export default function ExpensesScreen() {
             setDepositModalOpen(true);
           }}
           accessibilityRole="button"
-          accessibilityLabel={`${deposit.title}, tambah ${formatRupiah(deposit.amount)}`}
+          accessibilityLabel={`${deposit.title}, ${isOut ? 'kurang' : 'tambah'} ${formatRupiah(deposit.amount)}`}
         >
           <View style={styles.rowTop}>
             <Text style={styles.rowTitle} numberOfLines={2}>
               {deposit.title}
             </Text>
-            <Text style={styles.rowPositive}>+{formatRupiah(deposit.amount)}</Text>
+            <Text style={isOut ? styles.rowAmount : styles.rowPositive}>
+              {isOut ? '-' : '+'}
+              {formatRupiah(deposit.amount)}
+            </Text>
           </View>
 
           <View style={styles.badgeRow}>
             <View style={styles.badge}>
               <Ionicons
-                name="wallet-outline"
+                name={isOut ? 'remove-circle-outline' : 'add-circle-outline'}
                 size={Sizes.iconBadge}
-                color={colors.lunasInk}
+                color={isOut ? colors.batalInk : colors.lunasInk}
               />
-              <Text style={styles.badgeDepositText}>Modal / Uang Laci</Text>
+              <Text style={isOut ? styles.badgeReduceText : styles.badgeAddText}>
+                {isOut ? 'Kurangi Saldo' : 'Tambah Saldo'}
+              </Text>
+            </View>
+            <View style={styles.badge}>
+              <Ionicons
+                name={isQris ? 'qr-code-outline' : 'cash-outline'}
+                size={Sizes.iconBadge}
+                color={isQris ? colors.tintaInk : colors.lunasInk}
+              />
+              <Text style={styles.badgeText}>
+                {isQris ? 'QRIS' : 'Laci Tunai'}
+              </Text>
             </View>
             <Text style={styles.rowTime}>
               {formatDateTimeId(deposit.createdAt)}
@@ -363,51 +391,84 @@ export default function ExpensesScreen() {
           />
         </Pressable>
         <Text style={styles.headerTitle} numberOfLines={1}>
-          Kas & Laci Kasir
+          Saldo & Kas Kasir
         </Text>
       </View>
 
       <View style={styles.summaryCard}>
-        <View style={styles.summaryTopRow}>
-          <View style={styles.summaryHeroCol}>
-            <Text style={styles.summaryLabel}>Sisa tunai di laci</Text>
+        <View style={styles.balanceRow}>
+          <View style={styles.summaryCol}>
+            <Text style={styles.summaryLabel}>Saldo laci tunai</Text>
             <Text
               style={[
-                styles.summaryDrawerValue,
-                netDrawerCash < 0 && styles.summaryHeroNegative,
+                styles.balanceCashValue,
+                cashBalance < 0 && styles.balanceNegative,
               ]}
             >
-              {formatRupiah(netDrawerCash)}
+              {formatRupiah(cashBalance)}
             </Text>
           </View>
+          <View style={styles.summaryDivider} />
+          <View style={styles.summaryCol}>
+            <Text style={styles.summaryLabel}>Saldo QRIS / rekening</Text>
+            <Text
+              style={[
+                styles.balanceQrisValue,
+                qrisBalance < 0 && styles.balanceNegative,
+              ]}
+            >
+              {formatRupiah(qrisBalance)}
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.actionButtonsRow}>
           <Pressable
             style={({ pressed }) => [
-              styles.addDepositButton,
-              pressed && styles.addDepositPressed,
+              styles.addSaldoBtn,
+              pressed && styles.addSaldoPressed,
             ]}
-            onPress={() => {
-              setDepositError(null);
-              setEditingDeposit(null);
-              setDepositModalOpen(true);
-            }}
+            onPress={() => openNewAdjustment('in')}
             accessibilityRole="button"
-            accessibilityLabel="Tambah uang di laci kasir"
+            accessibilityLabel="Tambah saldo kasir"
           >
             <Ionicons name="add" size={Sizes.iconInline} color={colors.onSolid} />
-            <Text style={styles.addDepositText}>Uang Laci</Text>
+            <Text style={styles.saldoActionText}>Tambah Saldo</Text>
+          </Pressable>
+
+          <Pressable
+            style={({ pressed }) => [
+              styles.reduceSaldoBtn,
+              pressed && styles.reduceSaldoPressed,
+            ]}
+            onPress={() => openNewAdjustment('out')}
+            accessibilityRole="button"
+            accessibilityLabel="Kurangi saldo kasir"
+          >
+            <Ionicons
+              name="remove"
+              size={Sizes.iconInline}
+              color={colors.onSolid}
+            />
+            <Text style={styles.saldoActionText}>Kurangi Saldo</Text>
           </Pressable>
         </View>
 
         <View style={styles.summarySplit}>
           <View style={styles.summaryCol}>
-            <Text style={styles.summarySubLabel}>Modal / tambah laci</Text>
+            <Text style={styles.summarySubLabel}>Tambah (+)</Text>
             <Text style={styles.summarySubPositive}>
-              +{formatRupiah(summary.totalDeposits)}
+              +{formatRupiah(summary.added)}
             </Text>
           </View>
-          <View style={styles.summaryDivider} />
           <View style={styles.summaryCol}>
-            <Text style={styles.summarySubLabel}>Total pengeluaran</Text>
+            <Text style={styles.summarySubLabel}>Kurangi (-)</Text>
+            <Text style={styles.summarySubNegative}>
+              -{formatRupiah(summary.reduced)}
+            </Text>
+          </View>
+          <View style={styles.summaryCol}>
+            <Text style={styles.summarySubLabel}>Belanja (-)</Text>
             <Text style={styles.summarySubNegative}>
               -{formatRupiah(summary.totalExpenses)}
             </Text>
@@ -469,12 +530,12 @@ export default function ExpensesScreen() {
           <Ionicons name="search" size={Sizes.iconInline} color={colors.abu} />
           <TextInput
             style={styles.searchInput}
-            placeholder="Cari modal laci atau belanja..."
+            placeholder="Cari saldo kasir atau belanja..."
             placeholderTextColor={colors.abu}
             value={search}
             onChangeText={setSearch}
             returnKeyType="search"
-            accessibilityLabel="Cari catatan uang laci atau kas keluar"
+            accessibilityLabel="Cari catatan saldo kasir atau belanja"
           />
           {search.length > 0 && (
             <Pressable
@@ -509,7 +570,7 @@ export default function ExpensesScreen() {
       {loading ? (
         <View style={styles.centerState}>
           <ActivityIndicator size="large" color={colors.tinta} />
-          <Text style={styles.stateText}>Memuat catatan laci & kas...</Text>
+          <Text style={styles.stateText}>Memuat catatan saldo kasir...</Text>
         </View>
       ) : visibleEntries.length === 0 ? (
         <View style={styles.centerState}>
@@ -518,36 +579,10 @@ export default function ExpensesScreen() {
             size={Sizes.iconLarge}
             color={colors.abu}
           />
-          <Text style={styles.emptyTitle}>Belum ada catatan kas atau uang laci</Text>
+          <Text style={styles.emptyTitle}>Belum ada perubahan saldo</Text>
           <Text style={styles.stateText}>
-            Tambahkan modal uang di laci kasir atau catat belanja warkop (es batu, gas, kopi) agar hitungan laci saat tutup shift akurat.
+            Gunakan Tambah Saldo atau Kurangi Saldo di atas untuk modal laci, setor tunai, tarik QRIS, atau tekan + di kanan bawah untuk mencatat belanja.
           </Text>
-          <View style={styles.emptyActions}>
-            <Pressable
-              style={({ pressed }) => [
-                styles.secondaryCta,
-                pressed && styles.pressedSurface,
-              ]}
-              onPress={() => {
-                setDepositError(null);
-                setEditingDeposit(null);
-                setDepositModalOpen(true);
-              }}
-              accessibilityRole="button"
-            >
-              <Text style={styles.secondaryCtaText}>+ Uang Laci</Text>
-            </Pressable>
-            <Pressable
-              style={({ pressed }) => [
-                styles.primaryCta,
-                pressed && styles.primaryCtaPressed,
-              ]}
-              onPress={() => router.push('/expenses/form')}
-              accessibilityRole="button"
-            >
-              <Text style={styles.primaryCtaText}>Catat Belanja</Text>
-            </Pressable>
-          </View>
         </View>
       ) : (
         <FlatList
@@ -572,7 +607,7 @@ export default function ExpensesScreen() {
         ]}
         onPress={() => router.push('/expenses/form')}
         accessibilityRole="button"
-        accessibilityLabel="Catat kas keluar atau belanja baru"
+        accessibilityLabel="Catat belanja atau kas keluar baru"
       >
         <Ionicons name="add" size={Sizes.iconFab} color={colors.onSolid} />
       </Pressable>
@@ -596,7 +631,9 @@ export default function ExpensesScreen() {
       <CashDepositModal
         visible={depositModalOpen}
         deposit={editingDeposit}
-        currentDrawerCash={netDrawerCash}
+        initialDirection={modalDirection}
+        currentCashBalance={cashBalance}
+        currentQrisBalance={qrisBalance}
         saving={savingDeposit}
         deleting={deletingDeposit}
         error={depositError}
@@ -647,27 +684,33 @@ const createStyles = (colors: ThemeColors, shadow: ThemeShadow) =>
       borderWidth: Sizes.borderWidth,
       borderColor: colors.garis,
       padding: Spacing.md,
-      gap: Spacing.xs,
-    },
-    summaryTopRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
       gap: Spacing.sm,
     },
-    summaryHeroCol: { flex: 1, gap: Spacing.xs },
+    balanceRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+    },
     summaryLabel: { ...Typography.caption, color: colors.abu },
-    summaryDrawerValue: {
-      ...Typography.screenTitle,
+    balanceCashValue: {
+      ...Typography.sectionTitle,
       color: colors.lunasInk,
       fontVariant: ['tabular-nums'],
     },
-    summaryHeroNegative: {
+    balanceQrisValue: {
+      ...Typography.sectionTitle,
+      color: colors.tintaInk,
+      fontVariant: ['tabular-nums'],
+    },
+    balanceNegative: {
       color: colors.batalInk,
     },
-    addDepositButton: {
+    actionButtonsRow: {
+      flexDirection: 'row',
+      gap: Spacing.sm,
+    },
+    addSaldoBtn: {
+      flex: 1,
       minHeight: Sizes.touchMin,
-      paddingHorizontal: Spacing.md,
       borderRadius: Radius.button,
       backgroundColor: colors.lunas,
       flexDirection: 'row',
@@ -675,15 +718,26 @@ const createStyles = (colors: ThemeColors, shadow: ThemeShadow) =>
       justifyContent: 'center',
       gap: Spacing.xs,
     },
-    addDepositPressed: { backgroundColor: colors.lunasPressed },
-    addDepositText: { ...Typography.labelBold, color: colors.onSolid },
+    addSaldoPressed: { backgroundColor: colors.lunasPressed },
+    reduceSaldoBtn: {
+      flex: 1,
+      minHeight: Sizes.touchMin,
+      borderRadius: Radius.button,
+      backgroundColor: colors.batal,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: Spacing.xs,
+    },
+    reduceSaldoPressed: { backgroundColor: colors.batalPressed },
+    saldoActionText: { ...Typography.labelBold, color: colors.onSolid },
     summarySplit: {
       flexDirection: 'row',
       alignItems: 'center',
       borderTopWidth: Sizes.borderWidth,
       borderTopColor: colors.garis,
-      marginTop: Spacing.xs,
       paddingTop: Spacing.sm,
+      gap: Spacing.sm,
     },
     summaryCol: { flex: 1, gap: Spacing.xs },
     summaryDivider: {
@@ -694,12 +748,12 @@ const createStyles = (colors: ThemeColors, shadow: ThemeShadow) =>
     },
     summarySubLabel: { ...Typography.caption, color: colors.abu },
     summarySubPositive: {
-      ...Typography.bodyBold,
+      ...Typography.labelBold,
       color: colors.lunasInk,
       fontVariant: ['tabular-nums'],
     },
     summarySubNegative: {
-      ...Typography.bodyBold,
+      ...Typography.labelBold,
       color: colors.batalInk,
       fontVariant: ['tabular-nums'],
     },
@@ -768,28 +822,6 @@ const createStyles = (colors: ThemeColors, shadow: ThemeShadow) =>
       textAlign: 'center',
     },
     stateText: { ...Typography.body, color: colors.abu, textAlign: 'center' },
-    emptyActions: { flexDirection: 'row', gap: Spacing.sm },
-    primaryCta: {
-      minHeight: Sizes.primaryButtonHeight,
-      paddingHorizontal: Spacing.lg,
-      borderRadius: Radius.button,
-      backgroundColor: colors.tinta,
-      justifyContent: 'center',
-      alignItems: 'center',
-    },
-    primaryCtaPressed: { backgroundColor: colors.tintaPressed },
-    primaryCtaText: { ...Typography.bodyBold, color: colors.onSolid },
-    secondaryCta: {
-      minHeight: Sizes.primaryButtonHeight,
-      paddingHorizontal: Spacing.lg,
-      borderRadius: Radius.button,
-      borderWidth: Sizes.secondaryBorderWidth,
-      borderColor: colors.lunasInk,
-      backgroundColor: colors.putih,
-      justifyContent: 'center',
-      alignItems: 'center',
-    },
-    secondaryCtaText: { ...Typography.bodyBold, color: colors.lunasInk },
     listContent: {
       paddingHorizontal: Spacing.lg,
       paddingTop: Spacing.xs,
@@ -839,7 +871,8 @@ const createStyles = (colors: ThemeColors, shadow: ThemeShadow) =>
       paddingVertical: Spacing.xs,
     },
     badgeText: { ...Typography.caption, color: colors.tintaInk },
-    badgeDepositText: { ...Typography.caption, color: colors.lunasInk },
+    badgeAddText: { ...Typography.caption, color: colors.lunasInk },
+    badgeReduceText: { ...Typography.caption, color: colors.batalInk },
     rowTime: {
       ...Typography.caption,
       color: colors.abu,

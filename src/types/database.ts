@@ -213,10 +213,14 @@ export interface ExpenseFilter {
   search?: string;
 }
 
+export type CashDepositDirection = 'in' | 'out';
+
 export interface CashDeposit {
   id: number;
   title: string;
   amount: number;
+  direction: CashDepositDirection;
+  source: ExpenseSource;
   note: string | null;
   createdAt: string;
 }
@@ -224,6 +228,8 @@ export interface CashDeposit {
 export interface CreateCashDepositInput {
   title: string;
   amount: number;
+  direction?: CashDepositDirection;
+  source?: ExpenseSource;
   note?: string | null;
   createdAt?: string;
 }
@@ -231,11 +237,15 @@ export interface CreateCashDepositInput {
 export interface UpdateCashDepositInput {
   title?: string;
   amount?: number;
+  direction?: CashDepositDirection;
+  source?: ExpenseSource;
   note?: string | null;
   createdAt?: string;
 }
 
 export interface CashDepositFilter {
+  direction?: CashDepositDirection;
+  source?: ExpenseSource;
   range?: DateRangeFilter;
   search?: string;
 }
@@ -248,10 +258,16 @@ export interface DailyReport {
   qrisTransactionCount: number;
   paidTransactionCount: number;
   cashDepositsTotal: number;
+  cashDepositsIn: number;
+  cashDepositsOut: number;
+  qrisDepositsTotal: number;
+  qrisDepositsIn: number;
+  qrisDepositsOut: number;
   totalExpenses: number;
   cashExpenses: number;
   qrisExpenses: number;
   netCashInDrawer: number;
+  netQrisBalance: number;
   netTotal: number;
   cashDeposits: CashDeposit[];
   expenses: Expense[];

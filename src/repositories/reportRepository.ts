@@ -156,10 +156,30 @@ export async function getDailyReport(
       cashExpenses += expense.amount;
     }
   }
-  const cashDepositsTotal = cashDeposits.reduce(
-    (sum, deposit) => sum + deposit.amount,
-    0
-  );
+  let cashDepositsTotal = 0;
+  let cashDepositsIn = 0;
+  let cashDepositsOut = 0;
+  let qrisDepositsTotal = 0;
+  let qrisDepositsIn = 0;
+  let qrisDepositsOut = 0;
+  for (const deposit of cashDeposits) {
+    const isOut = deposit.direction === 'out';
+    if (deposit.source === 'qris') {
+      if (isOut) {
+        qrisDepositsOut += deposit.amount;
+        qrisDepositsTotal -= deposit.amount;
+      } else {
+        qrisDepositsIn += deposit.amount;
+        qrisDepositsTotal += deposit.amount;
+      }
+    } else if (isOut) {
+      cashDepositsOut += deposit.amount;
+      cashDepositsTotal -= deposit.amount;
+    } else {
+      cashDepositsIn += deposit.amount;
+      cashDepositsTotal += deposit.amount;
+    }
+  }
 
   return {
     totalRevenue,
@@ -169,10 +189,16 @@ export async function getDailyReport(
     qrisTransactionCount,
     paidTransactionCount: paidOrders.length,
     cashDepositsTotal,
+    cashDepositsIn,
+    cashDepositsOut,
+    qrisDepositsTotal,
+    qrisDepositsIn,
+    qrisDepositsOut,
     totalExpenses,
     cashExpenses,
     qrisExpenses,
     netCashInDrawer: cashDepositsTotal + cashRevenue - cashExpenses,
+    netQrisBalance: qrisDepositsTotal + qrisRevenue - qrisExpenses,
     netTotal: totalRevenue - totalExpenses,
     cashDeposits,
     expenses,

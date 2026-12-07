@@ -1735,3 +1735,87 @@ test('cash deposits add drawer float without inflating sales revenue and sync wi
   assert.equal(summary.cashDeposits, 1);
   assert.equal((await listCashDeposits(restoredDb))[0].amount, 120000);
 });
+
+test('cashier balance adjustments support both add and reduce across cash drawer and QRIS', async () => {
+  const db = createTestDb();
+  await migrateDatabase(db);
+
+  const shiftTime = new Date(2026, 11, 6, 9, 0, 0).toISOString();
+  await createCashDeposit(db, {
+    title: 'Modal awal laci',
+    amount: 200000,
+    direction: 'in',
+    source: 'cash',
+    createdAt: shiftTime,
+  });
+  await createCashDeposit(db, {
+    title: 'Setor ke pemilik',
+    amount: 50000,
+    direction: 'out',
+    source: 'cash',
+    createdAt: new Date(2026, 11, 6, 14, 0, 0).toISOString(),
+  });
+  await createCashDeposit(db, {
+    title: 'Modal QRIS awal',
+    amount: 80000,
+    direction: 'in',
+    source: 'qris',
+    createdAt: shiftTime,
+  });
+  await createCashDeposit(db, {
+    title: 'Tarik saldo QRIS',
+    amount: 30000,
+    direction: 'out',
+    source: 'qris',
+    createdAt: new Date(2026, 11, 6, 15, 0, 0).toISOString(),
+  });
+
+  // Add Rp 40.000 QRIS sale and Rp 10.000 QRIS expense in same shift.
+  const kopi = await createProduct(db, {
+    name: 'Kopi Susu',
+    price: 8000,
+    category: 'Kopi',
+    stock: 20,
+  });
+  const order = await createOrder(db, { tableNumber: 2 });
+  await addOrderItem(db, order.id, kopi.id, 5);
+  await payOrder(db, order.id, {
+    paymentMethod: 'qris',
+    paidAt: new Date(2026, 11, 6, 11, 0, 0).toISOString(),
+  });
+  await createExpense(db, {
+    title: 'Token listrik',
+    category: 'Utilitas',
+    amount: 10000,
+    source: 'qris',
+    createdAt: new Date(2026, 11, 6, 12, 0, 0).toISOString(),
+  });
+
+  const shiftRange = getShiftUtcRange({ year: 2026, month: 12, day: 6 }, 'morning');
+  const report = await getDailyReport(db, shiftRange);
+  assert.equal(report.totalRevenue, 40000);
+  assert.equal(report.netTotal, 30000); // 40.000 revenue - 10.000 expense
+  assert.equal(report.cashDepositsIn, 200000);
+  assert.equal(report.cashDepositsOut, 50000);
+  assert.equal(report.cashDepositsTotal, 150000);
+  assert.equal(report.netCashInDrawer, 150000); // 200k - 50k
+  assert.equal(report.qrisDepositsIn, 80000);
+  assert.equal(report.qrisDepositsOut, 30000);
+  assert.equal(report.qrisDepositsTotal, 50000);
+  assert.equal(report.netQrisBalance, 80000); // 50k net adjust + 40k qris sales - 10k qris expense
+  assert.equal((await listCashDeposits(db, { direction: 'out' })).length, 2);
+  assert.equal((await listCashDeposits(db, { source: 'qris' })).length, 2);
+
+  // Backwards compatibility: v8 backup rows missing direction/source restore as in/cash.
+  const v8Backup = parseBackup(serializeBackup(await createBackup(db)));
+  v8Backup.schemaVersion = 8;
+  v8Backup.tables.cash_deposits.forEach((row) => {
+    delete row.direction;
+    delete row.source;
+  });
+  const restored = createTestDb();
+  await migrateDatabase(restored);
+  await restoreBackup(restored, v8Backup);
+  const restoredDeposits = await listCashDeposits(restored);
+  assert.ok(restoredDeposits.every((d) => d.direction === 'in' && d.source === 'cash'));
+});

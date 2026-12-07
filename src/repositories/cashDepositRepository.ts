@@ -1,10 +1,12 @@
 import { runTransaction } from '../db/migrations';
 import type {
   CashDeposit,
+  CashDepositDirection,
   CashDepositFilter,
   CreateCashDepositInput,
   DatabaseExecutor,
   DatabaseSession,
+  ExpenseSource,
   SQLiteParam,
   UpdateCashDepositInput,
 } from '../types/database';
@@ -19,6 +21,8 @@ interface CashDepositRow {
   id: number;
   title: string;
   amount: number;
+  direction: string;
+  source: string;
   note: string | null;
   created_at: string;
 }
@@ -27,15 +31,33 @@ const CASH_DEPOSIT_COLUMNS = `
   id,
   title,
   amount,
+  direction,
+  source,
   note,
   created_at
 `;
+
+function assertDirection(direction: CashDepositDirection): CashDepositDirection {
+  if (direction !== 'in' && direction !== 'out') {
+    throw new Error("Arah penyesuaian saldo harus 'in' atau 'out'.");
+  }
+  return direction;
+}
+
+function assertSource(source: ExpenseSource): ExpenseSource {
+  if (source !== 'cash' && source !== 'qris') {
+    throw new Error("Sumber saldo kasir harus 'cash' atau 'qris'.");
+  }
+  return source;
+}
 
 function mapCashDepositRow(row: CashDepositRow): CashDeposit {
   return {
     id: row.id,
     title: row.title,
     amount: row.amount,
+    direction: row.direction === 'out' ? 'out' : 'in',
+    source: row.source === 'qris' ? 'qris' : 'cash',
     note: row.note,
     createdAt: row.created_at,
   };
@@ -58,6 +80,16 @@ export async function listCashDeposits(
 ): Promise<CashDeposit[]> {
   const conditions: string[] = [];
   const params: SQLiteParam[] = [];
+
+  if (filter.direction !== undefined) {
+    conditions.push('direction = ?');
+    params.push(assertDirection(filter.direction));
+  }
+
+  if (filter.source !== undefined) {
+    conditions.push('source = ?');
+    params.push(assertSource(filter.source));
+  }
 
   if (filter.range !== undefined) {
     conditions.push('created_at >= ? AND created_at < ?');
@@ -93,18 +125,20 @@ export async function createCashDeposit(
   db: DatabaseSession,
   input: CreateCashDepositInput
 ): Promise<CashDeposit> {
-  const title = assertNonEmptyText(input.title, 'Keterangan uang laci');
-  const amount = assertPositiveInteger(input.amount, 'Nominal uang laci');
+  const title = assertNonEmptyText(input.title, 'Keterangan saldo kasir');
+  const amount = assertPositiveInteger(input.amount, 'Nominal saldo kasir');
+  const direction = assertDirection(input.direction ?? 'in');
+  const source = assertSource(input.source ?? 'cash');
   const note = normalizeNote(input.note);
   const createdAt = input.createdAt ?? new Date().toISOString();
 
   return runTransaction(db, async (tx) => {
     const result = await tx.runAsync(
       `
-        INSERT INTO cash_deposits (title, amount, note, created_at)
-        VALUES (?, ?, ?, ?)
+        INSERT INTO cash_deposits (title, amount, direction, source, note, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
       `,
-      [title, amount, note, createdAt]
+      [title, amount, direction, source, note, createdAt]
     );
 
     const createdId = Number(result.lastInsertRowId);
@@ -129,12 +163,18 @@ export async function updateCashDeposit(
 
     const title =
       input.title !== undefined
-        ? assertNonEmptyText(input.title, 'Keterangan uang laci')
+        ? assertNonEmptyText(input.title, 'Keterangan saldo kasir')
         : existing.title;
     const amount =
       input.amount !== undefined
-        ? assertPositiveInteger(input.amount, 'Nominal uang laci')
+        ? assertPositiveInteger(input.amount, 'Nominal saldo kasir')
         : existing.amount;
+    const direction =
+      input.direction !== undefined
+        ? assertDirection(input.direction)
+        : existing.direction;
+    const source =
+      input.source !== undefined ? assertSource(input.source) : existing.source;
     const note =
       input.note !== undefined ? normalizeNote(input.note) : existing.note;
     const createdAt = input.createdAt ?? existing.createdAt;
@@ -142,10 +182,10 @@ export async function updateCashDeposit(
     await tx.runAsync(
       `
         UPDATE cash_deposits
-        SET title = ?, amount = ?, note = ?, created_at = ?
+        SET title = ?, amount = ?, direction = ?, source = ?, note = ?, created_at = ?
         WHERE id = ?
       `,
-      [title, amount, note, createdAt, id]
+      [title, amount, direction, source, note, createdAt, id]
     );
 
     const updated = await getCashDepositById(tx, id);

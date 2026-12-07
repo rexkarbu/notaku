@@ -59,8 +59,8 @@ const NAV_ITEMS = [
   },
   {
     route: '/expenses',
-    title: 'Belanja',
-    label: 'Buka catatan kas keluar dan belanja warkop',
+    title: 'Saldo',
+    label: 'Buka saldo kasir, tambah atau kurangi saldo, dan catatan belanja',
     icon: 'wallet-outline',
   },
 ] as const;

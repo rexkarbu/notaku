@@ -202,6 +202,17 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    version: 9,
+    up: async (db) => {
+      await db.execAsync(`
+        ALTER TABLE cash_deposits
+          ADD COLUMN direction TEXT NOT NULL DEFAULT 'in' CHECK (direction IN ('in', 'out'));
+        ALTER TABLE cash_deposits
+          ADD COLUMN source TEXT NOT NULL DEFAULT 'cash' CHECK (source IN ('cash', 'qris'));
+      `);
+    },
+  },
 ];
 
 export async function runTransaction<T>(

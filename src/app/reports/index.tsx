@@ -12,7 +12,10 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { CashDepositModal } from '@/components/CashDepositModal';
+import {
+  CashDepositModal,
+  type CashDepositFormPayload,
+} from '@/components/CashDepositModal';
 import { DatePickerModal } from '@/components/DatePickerModal';
 import { type BackupReminderState, getBackupReminderState } from '@/db';
 import {
@@ -31,6 +34,7 @@ import {
 } from '@/repositories';
 import type {
   CashDeposit,
+  CashDepositDirection,
   DailyReport,
   DailyRevenueBucket,
   ReportPeriodMode,
@@ -98,6 +102,8 @@ export default function ReportsScreen() {
     daysSince: null,
   });
   const [depositModalOpen, setDepositModalOpen] = useState(false);
+  const [depositDirection, setDepositDirection] =
+    useState<CashDepositDirection>('in');
   const [editingDeposit, setEditingDeposit] = useState<CashDeposit | null>(null);
   const [savingDeposit, setSavingDeposit] = useState(false);
   const [deletingDeposit, setDeletingDeposit] = useState(false);
@@ -338,11 +344,7 @@ export default function ReportsScreen() {
     [periodDailyRows]
   );
 
-  const handleSaveDeposit = async (data: {
-    title: string;
-    amount: number;
-    note: string | null;
-  }) => {
+  const handleSaveDeposit = async (data: CashDepositFormPayload) => {
     if (savingDeposit || deletingDeposit) {
       return;
     }
@@ -351,7 +353,7 @@ export default function ReportsScreen() {
     try {
       if (editingDeposit) {
         await updateCashDeposit(db, editingDeposit.id, data);
-        setFlashMessageState('Uang di laci diperbarui.');
+        setFlashMessageState('Saldo kasir diperbarui.');
       } else {
         const nowIso = new Date().toISOString();
         const createdAt =
@@ -359,14 +361,18 @@ export default function ReportsScreen() {
             ? nowIso
             : activeRange.startIso;
         await createCashDeposit(db, { ...data, createdAt });
-        setFlashMessageState('Uang di laci ditambahkan.');
+        setFlashMessageState(
+          data.direction === 'out'
+            ? 'Pengurangan saldo dicatat.'
+            : 'Penambahan saldo dicatat.'
+        );
       }
       setDepositModalOpen(false);
       setEditingDeposit(null);
       await loadReport();
     } catch (err) {
       setDepositError(
-        formatFriendlyError(err, 'Gagal menyimpan catatan uang laci.')
+        formatFriendlyError(err, 'Gagal menyimpan perubahan saldo kasir.')
       );
     } finally {
       setSavingDeposit(false);
@@ -819,7 +825,7 @@ export default function ReportsScreen() {
 
           <View style={styles.drawerCard}>
             <View style={styles.drawerHeaderRow}>
-              <Text style={styles.sectionTitle}>Kas Keluar & Sisa Laci</Text>
+              <Text style={styles.sectionTitle}>Saldo Kasir & Kas Keluar</Text>
               <View style={styles.drawerHeaderActions}>
                 <Pressable
                   style={({ pressed }) => [
@@ -829,13 +835,35 @@ export default function ReportsScreen() {
                   onPress={() => {
                     setDepositError(null);
                     setEditingDeposit(null);
+                    setDepositDirection('in');
                     setDepositModalOpen(true);
                   }}
                   accessibilityRole="button"
-                  accessibilityLabel="Tambah uang di laci kasir"
+                  accessibilityLabel="Tambah saldo kasir"
                 >
                   <Ionicons name="add" size={Sizes.iconBadge} color={colors.lunasInk} />
-                  <Text style={styles.drawerAddText}>Uang Laci</Text>
+                  <Text style={styles.drawerAddText}>Saldo</Text>
+                </Pressable>
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.drawerReduceBtn,
+                    pressed && styles.pressedSurface,
+                  ]}
+                  onPress={() => {
+                    setDepositError(null);
+                    setEditingDeposit(null);
+                    setDepositDirection('out');
+                    setDepositModalOpen(true);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Kurangi saldo kasir"
+                >
+                  <Ionicons
+                    name="remove"
+                    size={Sizes.iconBadge}
+                    color={colors.batalInk}
+                  />
+                  <Text style={styles.drawerReduceText}>Saldo</Text>
                 </Pressable>
                 <Pressable
                   style={({ pressed }) => [
@@ -844,7 +872,7 @@ export default function ReportsScreen() {
                   ]}
                   onPress={() => router.push('/expenses')}
                   accessibilityRole="button"
-                  accessibilityLabel="Kelola catatan kas keluar dan uang laci"
+                  accessibilityLabel="Kelola saldo kasir dan belanja"
                 >
                   <Text style={styles.drawerActionText}>Kelola</Text>
                   <Ionicons
@@ -857,9 +885,16 @@ export default function ReportsScreen() {
             </View>
 
             <View style={styles.drawerRow}>
-              <Text style={styles.drawerLabel}>Modal / tambah uang laci</Text>
-              <Text style={styles.drawerPositive}>
-                +{formatRupiah(report.cashDepositsTotal)}
+              <Text style={styles.drawerLabel}>Penyesuaian saldo laci</Text>
+              <Text
+                style={
+                  report.cashDepositsTotal < 0
+                    ? styles.drawerNegative
+                    : styles.drawerPositive
+                }
+              >
+                {report.cashDepositsTotal < 0 ? '-' : '+'}
+                {formatRupiah(Math.abs(report.cashDepositsTotal))}
               </Text>
             </View>
 
@@ -880,7 +915,7 @@ export default function ReportsScreen() {
             <View style={styles.drawerDivider} />
 
             <View style={styles.drawerRow}>
-              <Text style={styles.drawerNetLabel}>Sisa tunai di laci</Text>
+              <Text style={styles.drawerNetLabel}>Saldo laci tunai</Text>
               <Text
                 style={[
                   styles.drawerNetValue,
@@ -888,6 +923,18 @@ export default function ReportsScreen() {
                 ]}
               >
                 {formatRupiah(report.netCashInDrawer)}
+              </Text>
+            </View>
+
+            <View style={styles.drawerRow}>
+              <Text style={styles.drawerNetLabel}>Saldo QRIS / rekening</Text>
+              <Text
+                style={[
+                  styles.drawerQrisValue,
+                  report.netQrisBalance < 0 && styles.drawerNegative,
+                ]}
+              >
+                {formatRupiah(report.netQrisBalance)}
               </Text>
             </View>
 
@@ -909,34 +956,43 @@ export default function ReportsScreen() {
 
             {(report.cashDeposits.length > 0 || report.expenses.length > 0) && (
               <View style={styles.drawerExpenseList}>
-                {report.cashDeposits.map((deposit) => (
-                  <Pressable
-                    key={`dep-${deposit.id}`}
-                    style={({ pressed }) => [
-                      styles.drawerExpenseRow,
-                      pressed && styles.pressedSurface,
-                    ]}
-                    onPress={() => {
-                      setDepositError(null);
-                      setEditingDeposit(deposit);
-                      setDepositModalOpen(true);
-                    }}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${deposit.title}, tambah ${formatRupiah(deposit.amount)}`}
-                  >
-                    <View style={styles.drawerExpenseInfo}>
-                      <Text style={styles.drawerExpenseTitle} numberOfLines={1}>
-                        {deposit.title}
+                {report.cashDeposits.map((deposit) => {
+                  const isOut = deposit.direction === 'out';
+                  const isQris = deposit.source === 'qris';
+                  return (
+                    <Pressable
+                      key={`dep-${deposit.id}`}
+                      style={({ pressed }) => [
+                        styles.drawerExpenseRow,
+                        pressed && styles.pressedSurface,
+                      ]}
+                      onPress={() => {
+                        setDepositError(null);
+                        setEditingDeposit(deposit);
+                        setDepositModalOpen(true);
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${deposit.title}, ${isOut ? 'kurang' : 'tambah'} ${formatRupiah(deposit.amount)}`}
+                    >
+                      <View style={styles.drawerExpenseInfo}>
+                        <Text style={styles.drawerExpenseTitle} numberOfLines={1}>
+                          {deposit.title}
+                        </Text>
+                        <Text style={styles.drawerExpenseMeta}>
+                          {isOut ? 'Kurangi' : 'Tambah'} ·{' '}
+                          {isQris ? 'QRIS' : 'Laci Tunai'} ·{' '}
+                          {formatDateTimeId(deposit.createdAt)}
+                        </Text>
+                      </View>
+                      <Text
+                        style={isOut ? styles.drawerNegative : styles.drawerPositive}
+                      >
+                        {isOut ? '-' : '+'}
+                        {formatRupiah(deposit.amount)}
                       </Text>
-                      <Text style={styles.drawerExpenseMeta}>
-                        Uang Laci · {formatDateTimeId(deposit.createdAt)}
-                      </Text>
-                    </View>
-                    <Text style={styles.drawerPositive}>
-                      +{formatRupiah(deposit.amount)}
-                    </Text>
-                  </Pressable>
-                ))}
+                    </Pressable>
+                  );
+                })}
                 {report.expenses.map((expense) => (
                   <Pressable
                     key={`exp-${expense.id}`}
@@ -1247,7 +1303,9 @@ export default function ReportsScreen() {
       <CashDepositModal
         visible={depositModalOpen}
         deposit={editingDeposit}
-        currentDrawerCash={report?.netCashInDrawer ?? 0}
+        initialDirection={depositDirection}
+        currentCashBalance={report?.netCashInDrawer ?? 0}
+        currentQrisBalance={report?.netQrisBalance ?? 0}
         saving={savingDeposit}
         deleting={deletingDeposit}
         error={depositError}
@@ -1761,6 +1819,26 @@ const createStyles = (colors: ThemeColors) =>
     drawerAddText: {
       ...Typography.labelBold,
       color: colors.lunasInk,
+    },
+    drawerReduceBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      minHeight: Sizes.chipMinHeight,
+      paddingHorizontal: Spacing.md,
+      borderRadius: Radius.chip,
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.batalInk,
+      gap: Spacing.xs,
+    },
+    drawerReduceText: {
+      ...Typography.labelBold,
+      color: colors.batalInk,
+    },
+    drawerQrisValue: {
+      ...Typography.sectionTitle,
+      color: colors.tintaInk,
+      fontVariant: ['tabular-nums'],
     },
     drawerActionBtn: {
       flexDirection: 'row',
