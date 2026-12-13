@@ -118,6 +118,11 @@ const {
   updateCashDeposit,
   deleteCashDeposit,
 } = await import('../src/repositories/cashDepositRepository.ts');
+const {
+  buildReportExportFilename,
+  formatReportCsv,
+  formatReportPdfHtml,
+} = await import('../src/utils/reportExport.ts');
 
 function createTestDb(dbPath = ':memory:') {
   const sqlite = new DatabaseSync(dbPath);
@@ -1818,4 +1823,64 @@ test('cashier balance adjustments support both add and reduce across cash drawer
   await restoreBackup(restored, v8Backup);
   const restoredDeposits = await listCashDeposits(restored);
   assert.ok(restoredDeposits.every((d) => d.direction === 'in' && d.source === 'cash'));
+});
+
+test('report export formats CSV with BOM/escaping and HTML for PDF cleanly', async () => {
+  const db = createTestDb();
+  await migrateDatabase(db);
+
+  const kopi = await createProduct(db, {
+    name: 'Kopi, "Spesial"',
+    price: 5000,
+    category: 'Kopi',
+    stock: 20,
+  });
+  const order = await createOrder(db, { tableNumber: 4, note: 'Meja pojok' });
+  await addOrderItem(db, order.id, kopi.id, 3);
+  await payOrder(db, order.id, {
+    paymentMethod: 'cash',
+    cashReceived: 20000,
+    paidAt: new Date(2026, 11, 7, 10, 0, 0).toISOString(),
+  });
+  await createCashDeposit(db, {
+    title: 'Modal awal',
+    amount: 100000,
+    createdAt: new Date(2026, 11, 7, 8, 0, 0).toISOString(),
+  });
+  await createExpense(db, {
+    title: 'Es batu',
+    category: 'Bahan Baku',
+    amount: 10000,
+    source: 'cash',
+    createdAt: new Date(2026, 11, 7, 11, 0, 0).toISOString(),
+  });
+
+  const shiftRange = getShiftUtcRange({ year: 2026, month: 12, day: 7 }, 'morning');
+  const report = await getDailyReport(db, shiftRange);
+
+  const filename = buildReportExportFilename('07 Des 2026 · Pagi', 'pdf');
+  assert.equal(filename, 'notaku-laporan-07-des-2026-pagi.pdf');
+
+  const csv = formatReportCsv(report, {
+    warkopName: 'Warkop <Maju>',
+    periodLabel: '07 Des 2026 · Pagi',
+    subtitle: 'Shift Pagi',
+    exportedAt: '2026-12-07T04:00:00.000Z',
+  });
+  assert.ok(csv.startsWith('\uFEFF'));
+  assert.ok(csv.includes('"Kopi, ""Spesial"""'));
+  assert.ok(csv.includes('Saldo Laci Tunai Akhir,105000'));
+  assert.ok(csv.includes('PENYESUAIAN SALDO KASIR'));
+  assert.ok(csv.includes('KAS KELUAR & BELANJA'));
+  assert.ok(csv.includes('TRANSAKSI LUNAS'));
+
+  const html = formatReportPdfHtml(report, {
+    warkopName: 'Warkop <Maju>',
+    periodLabel: '07 Des 2026 · Pagi',
+    exportedAt: '2026-12-07T04:00:00.000Z',
+  });
+  assert.ok(html.includes('<!DOCTYPE html>'));
+  assert.ok(html.includes('Warkop &lt;Maju&gt; - Laporan Penjualan'));
+  assert.ok(html.includes('Kopi, &quot;Spesial&quot;'));
+  assert.ok(html.includes('Rp 105.000'));
 });

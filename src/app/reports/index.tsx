@@ -1,5 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
+import { File, Paths } from 'expo-file-system';
+import * as Print from 'expo-print';
 import { useFocusEffect, useRouter } from 'expo-router';
+import * as Sharing from 'expo-sharing';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -41,7 +44,12 @@ import type {
   ReportShift,
 } from '@/types/database';
 import { consumeFlashMessage, formatFriendlyError } from '@/utils/feedback';
-import { getLastBackupAt } from '@/utils/settings';
+import {
+  buildReportExportFilename,
+  formatReportCsv,
+  formatReportPdfHtml,
+} from '@/utils/reportExport';
+import { getLastBackupAt, getWarkopName } from '@/utils/settings';
 import {
   type LocalDateParts,
   SHIFT_MORNING_START_HOUR,
@@ -108,6 +116,8 @@ export default function ReportsScreen() {
   const [savingDeposit, setSavingDeposit] = useState(false);
   const [deletingDeposit, setDeletingDeposit] = useState(false);
   const [depositError, setDepositError] = useState<string | null>(null);
+  const [exporting, setExporting] = useState<'pdf' | 'csv' | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   const calendarToday = getTodayLocalDate();
 
@@ -397,6 +407,72 @@ export default function ReportsScreen() {
       );
     } finally {
       setDeletingDeposit(false);
+    }
+  };
+
+  const handleExportPdf = async () => {
+    if (!report || exporting) {
+      return;
+    }
+    setExporting('pdf');
+    setExportError(null);
+    try {
+      const warkopName = await getWarkopName();
+      const html = formatReportPdfHtml(report, {
+        warkopName,
+        periodLabel: headerPeriodLabel,
+        subtitle: periodMode === 'shift' ? shiftWindowSubtitle : undefined,
+        dailyRows: periodMode !== 'shift' ? periodDailyRows : [],
+      });
+      const { uri } = await Print.printToFileAsync({ html });
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(uri, {
+          mimeType: 'application/pdf',
+          UTI: 'com.adobe.pdf',
+          dialogTitle: 'Bagikan laporan PDF',
+        });
+      } else {
+        setExportError('Fitur bagikan file tidak tersedia di perangkat ini.');
+      }
+    } catch (err) {
+      setExportError(formatFriendlyError(err, 'Gagal mengekspor laporan PDF.'));
+    } finally {
+      setExporting(null);
+    }
+  };
+
+  const handleExportCsv = async () => {
+    if (!report || exporting) {
+      return;
+    }
+    setExporting('csv');
+    setExportError(null);
+    try {
+      const warkopName = await getWarkopName();
+      const csv = formatReportCsv(report, {
+        warkopName,
+        periodLabel: headerPeriodLabel,
+        subtitle: periodMode === 'shift' ? shiftWindowSubtitle : undefined,
+        dailyRows: periodMode !== 'shift' ? periodDailyRows : [],
+      });
+      const file = new File(
+        Paths.cache,
+        buildReportExportFilename(headerPeriodLabel, 'csv')
+      );
+      file.create({ overwrite: true });
+      await file.write(csv);
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(file.uri, {
+          mimeType: 'text/csv',
+          dialogTitle: 'Bagikan laporan CSV',
+        });
+      } else {
+        setExportError('Fitur bagikan file tidak tersedia di perangkat ini.');
+      }
+    } catch (err) {
+      setExportError(formatFriendlyError(err, 'Gagal mengekspor laporan CSV.'));
+    } finally {
+      setExporting(null);
     }
   };
 
@@ -734,6 +810,52 @@ export default function ReportsScreen() {
               <Text style={styles.shiftWindowText}>{shiftWindowSubtitle}</Text>
             )}
           </View>
+
+          <View style={styles.exportRow}>
+            <Pressable
+              style={({ pressed }) => [
+                styles.exportPdfBtn,
+                pressed && styles.retryButtonPressed,
+                exporting !== null && styles.exportDisabled,
+              ]}
+              onPress={() => void handleExportPdf()}
+              disabled={exporting !== null}
+              accessibilityRole="button"
+              accessibilityLabel="Ekspor laporan ke file PDF"
+            >
+              <Ionicons
+                name="document-text-outline"
+                size={Sizes.iconInline}
+                color={colors.onSolid}
+              />
+              <Text style={styles.exportPdfText}>
+                {exporting === 'pdf' ? 'Membuat PDF...' : 'Ekspor PDF'}
+              </Text>
+            </Pressable>
+
+            <Pressable
+              style={({ pressed }) => [
+                styles.exportCsvBtn,
+                pressed && styles.pressedSurface,
+                exporting !== null && styles.exportDisabled,
+              ]}
+              onPress={() => void handleExportCsv()}
+              disabled={exporting !== null}
+              accessibilityRole="button"
+              accessibilityLabel="Ekspor laporan ke file CSV Excel"
+            >
+              <Ionicons
+                name="download-outline"
+                size={Sizes.iconInline}
+                color={colors.tintaInk}
+              />
+              <Text style={styles.exportCsvText}>
+                {exporting === 'csv' ? 'Membuat CSV...' : 'Ekspor CSV'}
+              </Text>
+            </Pressable>
+          </View>
+
+          {exportError && <Text style={styles.exportErrorText}>{exportError}</Text>}
 
           {backupReminder.needed && (
             <Pressable
@@ -1940,5 +2062,48 @@ const createStyles = (colors: ThemeColors) =>
       ...Typography.label,
       color: colors.arang,
       flex: 1,
+    },
+    exportRow: {
+      flexDirection: 'row',
+      gap: Spacing.sm,
+    },
+    exportPdfBtn: {
+      flex: 1,
+      minHeight: Sizes.touchMin,
+      borderRadius: Radius.button,
+      backgroundColor: colors.tinta,
+      flexDirection: 'row',
+      justifyContent: 'center',
+      alignItems: 'center',
+      gap: Spacing.xs,
+      paddingHorizontal: Spacing.md,
+    },
+    exportPdfText: {
+      ...Typography.labelBold,
+      color: colors.onSolid,
+    },
+    exportCsvBtn: {
+      flex: 1,
+      minHeight: Sizes.touchMin,
+      borderRadius: Radius.button,
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.secondaryBorderWidth,
+      borderColor: colors.tintaInk,
+      flexDirection: 'row',
+      justifyContent: 'center',
+      alignItems: 'center',
+      gap: Spacing.xs,
+      paddingHorizontal: Spacing.md,
+    },
+    exportCsvText: {
+      ...Typography.labelBold,
+      color: colors.tintaInk,
+    },
+    exportDisabled: {
+      opacity: 0.6,
+    },
+    exportErrorText: {
+      ...Typography.label,
+      color: colors.batalInk,
     },
   });
