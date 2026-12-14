@@ -1,0 +1,160 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 360" width="960" height="360" role="img" aria-label="Pratinjau NotaKu: Denah 18 Meja, Kas dan Transaksi, serta Pembayaran dan Kasbon">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#132942"/>
+      <stop offset="100%" stop-color="#1B3A5C"/>
+    </linearGradient>
+    <filter id="shadow" x="-8%" y="-8%" width="116%" height="118%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#091524" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+
+  <rect width="960" height="360" rx="20" fill="url(#bg)"/>
+  <circle cx="880" cy="40" r="140" fill="#E8A91D" opacity="0.10"/>
+  <circle cx="70" cy="330" r="120" fill="#1F7A4D" opacity="0.12"/>
+
+  <!-- PHONE 1: DENAH 18 MEJA -->
+  <g transform="translate(38, 28)" filter="url(#shadow)">
+    <rect width="272" height="304" rx="18" fill="#F4F1EA" stroke="#2D4F73" stroke-width="2"/>
+    <rect width="272" height="44" rx="18" fill="#FFFFFF"/>
+    <rect y="26" width="272" height="18" fill="#FFFFFF"/>
+    <line x1="0" y1="44" x2="272" y2="44" stroke="#DCE2E8" stroke-width="1"/>
+    <text x="16" y="28" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="14" font-weight="800" fill="#1B3A5C">NotaKu</text>
+    <rect x="182" y="12" width="76" height="22" rx="11" fill="#1B3A5C"/>
+    <text x="220" y="27" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10" font-weight="700" fill="#FFFFFF">+ Pesanan</text>
+
+    <text x="16" y="64" font-family="system-ui, sans-serif" font-size="11" font-weight="700" fill="#5F6B76">DENAH 18 MEJA</text>
+    <text x="256" y="64" text-anchor="end" font-family="system-ui, sans-serif" font-size="10" font-weight="700" fill="#B46A00">3 terisi</text>
+
+    <!-- Row 1 -->
+    <rect x="16" y="74" width="74" height="48" rx="9" fill="#E8A91D"/>
+    <text x="24" y="92" font-family="system-ui, sans-serif" font-size="11" font-weight="800" fill="#17222D">Meja 1</text>
+    <text x="24" y="111" font-family="system-ui, sans-serif" font-size="10" font-weight="700" fill="#17222D">Rp 32.000</text>
+
+    <rect x="99" y="74" width="74" height="48" rx="9" fill="#FFFFFF" stroke="#D5DBE0"/>
+    <text x="107" y="92" font-family="system-ui, sans-serif" font-size="11" font-weight="700" fill="#17222D">Meja 2</text>
+    <text x="107" y="111" font-family="system-ui, sans-serif" font-size="10" fill="#5F6B76">Kosong</text>
+
+    <rect x="182" y="74" width="74" height="48" rx="9" fill="#E8A91D"/>
+    <text x="190" y="92" font-family="system-ui, sans-serif" font-size="11" font-weight="800" fill="#17222D">Meja 3</text>
+    <text x="190" y="111" font-family="system-ui, sans-serif" font-size="10" font-weight="700" fill="#17222D">Rp 18.000</text>
+
+    <!-- Row 2 -->
+    <rect x="16" y="130" width="74" height="48" rx="9" fill="#FFFFFF" stroke="#D5DBE0"/>
+    <text x="24" y="148" font-family="system-ui, sans-serif" font-size="11" font-weight="700" fill="#17222D">Meja 4</text>
+    <text x="24" y="167" font-family="system-ui, sans-serif" font-size="10" fill="#5F6B76">Kosong</text>
+
+    <rect x="99" y="130" width="74" height="48" rx="9" fill="#E8A91D"/>
+    <text x="107" y="148" font-family="system-ui, sans-serif" font-size="11" font-weight="800" fill="#17222D">Meja 5</text>
+    <text x="107" y="167" font-family="system-ui, sans-serif" font-size="10" font-weight="700" fill="#17222D">Rp 45.000</text>
+
+    <rect x="182" y="130" width="74" height="48" rx="9" fill="#FFFFFF" stroke="#D5DBE0"/>
+    <text x="190" y="148" font-family="system-ui, sans-serif" font-size="11" font-weight="700" fill="#17222D">Meja 6</text>
+    <text x="190" y="167" font-family="system-ui, sans-serif" font-size="10" fill="#5F6B76">Kosong</text>
+
+    <!-- Takeaway & Kasbon strip -->
+    <rect x="16" y="190" width="240" height="42" rx="9" fill="#FFFFFF" stroke="#D5DBE0"/>
+    <text x="26" y="208" font-family="system-ui, sans-serif" font-size="11" font-weight="700" fill="#17222D">Bawa Pulang</text>
+    <text x="26" y="223" font-family="system-ui, sans-serif" font-size="10" fill="#5F6B76">2 pesanan aktif</text>
+    <text x="246" y="216" text-anchor="end" font-family="system-ui, sans-serif" font-size="11" font-weight="800" fill="#1B3A5C">Rp 24.000</text>
+
+    <rect x="16" y="240" width="240" height="42" rx="9" fill="#FFFFFF" stroke="#E8A91D" stroke-width="1.4"/>
+    <text x="26" y="258" font-family="system-ui, sans-serif" font-size="11" font-weight="700" fill="#17222D">Kasbon Pelanggan</text>
+    <text x="26" y="273" font-family="system-ui, sans-serif" font-size="10" fill="#5F6B76">2 belum lunas</text>
+    <text x="246" y="266" text-anchor="end" font-family="system-ui, sans-serif" font-size="11" font-weight="800" fill="#B3392F">Rp 35.000</text>
+  </g>
+
+  <!-- PHONE 2: 1. KAS DAN TRANSAKSI -->
+  <g transform="translate(344, 28)" filter="url(#shadow)">
+    <rect width="272" height="304" rx="18" fill="#F4F1EA" stroke="#2D4F73" stroke-width="2"/>
+    <rect width="272" height="44" rx="18" fill="#FFFFFF"/>
+    <rect y="26" width="272" height="18" fill="#FFFFFF"/>
+    <line x1="0" y1="44" x2="272" y2="44" stroke="#DCE2E8" stroke-width="1"/>
+    <text x="16" y="28" font-family="system-ui, sans-serif" font-size="13" font-weight="800" fill="#1B3A5C">Kas &amp; Tutup Shift</text>
+    <text x="256" y="28" text-anchor="end" font-family="system-ui, sans-serif" font-size="10" font-weight="700" fill="#1F7A4D">Shift Pagi</text>
+
+    <text x="16" y="64" font-family="system-ui, sans-serif" font-size="10" font-weight="800" fill="#B46A00">1. KAS DAN TRANSAKSI</text>
+
+    <!-- 2x3 Table -->
+    <rect x="16" y="72" width="240" height="162" rx="10" fill="#FFFFFF" stroke="#C8D1DA"/>
+    <rect x="16" y="72" width="240" height="26" rx="10" fill="#1B3A5C"/>
+    <rect x="16" y="86" width="240" height="12" fill="#1B3A5C"/>
+    <text x="26" y="89" font-family="system-ui, sans-serif" font-size="9.5" font-weight="700" fill="#FFFFFF">Kas &amp; Non-Tunai</text>
+    <text x="146" y="89" font-family="system-ui, sans-serif" font-size="9.5" font-weight="700" fill="#FFFFFF">Transaksi &amp; Setoran</text>
+
+    <line x1="136" y1="72" x2="136" y2="234" stroke="#DCE2E8"/>
+    <line x1="16" y1="143" x2="256" y2="143" stroke="#DCE2E8"/>
+    <line x1="16" y1="188" x2="256" y2="188" stroke="#DCE2E8"/>
+
+    <!-- Row 1 -->
+    <text x="24" y="114" font-family="system-ui, sans-serif" font-size="9.5" fill="#5F6B76">Kas awal</text>
+    <text x="24" y="132" font-family="system-ui, sans-serif" font-size="12" font-weight="800" fill="#17222D">Rp 955.500</text>
+    <text x="144" y="114" font-family="system-ui, sans-serif" font-size="9.5" fill="#5F6B76">Penjualan shift</text>
+    <text x="144" y="132" font-family="system-ui, sans-serif" font-size="12" font-weight="800" fill="#17222D">Rp 189.000</text>
+
+    <!-- Row 2 -->
+    <text x="24" y="159" font-family="system-ui, sans-serif" font-size="9.5" fill="#5F6B76">Kas akhir</text>
+    <text x="24" y="177" font-family="system-ui, sans-serif" font-size="12" font-weight="800" fill="#17222D">Rp 1.056.500</text>
+    <text x="144" y="159" font-family="system-ui, sans-serif" font-size="9.5" fill="#5F6B76">Selisih kas</text>
+    <text x="144" y="177" font-family="system-ui, sans-serif" font-size="12" font-weight="800" fill="#1F7A4D">Rp 101.000</text>
+
+    <!-- Row 3 -->
+    <text x="24" y="204" font-family="system-ui, sans-serif" font-size="9.5" fill="#5F6B76">Transaksi non-tunai</text>
+    <text x="24" y="222" font-family="system-ui, sans-serif" font-size="12" font-weight="800" fill="#17222D">Rp 12.000</text>
+    <text x="144" y="204" font-family="system-ui, sans-serif" font-size="9.5" font-weight="700" fill="#B3392F">Jumlah Setoran</text>
+    <text x="144" y="222" font-family="system-ui, sans-serif" font-size="12" font-weight="800" fill="#B3392F">Rp 100.000</text>
+
+    <!-- WA CTA -->
+    <rect x="16" y="248" width="240" height="38" rx="10" fill="#1F7A4D"/>
+    <text x="136" y="271" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11.5" font-weight="700" fill="#FFFFFF">Simpan &amp; Kirim WhatsApp</text>
+  </g>
+
+  <!-- PHONE 3: MENU SERING DIPESAN & BAYAR -->
+  <g transform="translate(650, 28)" filter="url(#shadow)">
+    <rect width="272" height="304" rx="18" fill="#F4F1EA" stroke="#2D4F73" stroke-width="2"/>
+    <rect width="272" height="44" rx="18" fill="#FFFFFF"/>
+    <rect y="26" width="272" height="18" fill="#FFFFFF"/>
+    <line x1="0" y1="44" x2="272" y2="44" stroke="#DCE2E8" stroke-width="1"/>
+    <text x="16" y="28" font-family="system-ui, sans-serif" font-size="13" font-weight="800" fill="#1B3A5C">Meja 1</text>
+    <text x="256" y="28" text-anchor="end" font-family="system-ui, sans-serif" font-size="10" font-weight="700" fill="#5F6B76">1 tap +1</text>
+
+    <text x="16" y="64" font-family="system-ui, sans-serif" font-size="10.5" font-weight="800" fill="#1B3A5C">Sering dipesan</text>
+
+    <!-- 2x2 Quick Tap Grid -->
+    <rect x="16" y="73" width="116" height="46" rx="9" fill="#FFFFFF" stroke="#E8A91D" stroke-width="1.5"/>
+    <text x="24" y="91" font-family="system-ui, sans-serif" font-size="11" font-weight="700" fill="#17222D">Kopi Tubruk</text>
+    <text x="24" y="108" font-family="system-ui, sans-serif" font-size="10" fill="#5F6B76">Rp 5.000</text>
+    <rect x="102" y="80" width="22" height="16" rx="8" fill="#E8A91D"/>
+    <text x="113" y="92" text-anchor="middle" font-family="system-ui, sans-serif" font-size="9.5" font-weight="800" fill="#17222D">2x</text>
+
+    <rect x="140" y="73" width="116" height="46" rx="9" fill="#FFFFFF" stroke="#D5DBE0"/>
+    <text x="148" y="91" font-family="system-ui, sans-serif" font-size="11" font-weight="700" fill="#17222D">Es Teh Manis</text>
+    <text x="148" y="108" font-family="system-ui, sans-serif" font-size="10" fill="#5F6B76">Rp 4.000</text>
+
+    <rect x="16" y="126" width="116" height="46" rx="9" fill="#FFFFFF" stroke="#D5DBE0"/>
+    <text x="24" y="144" font-family="system-ui, sans-serif" font-size="11" font-weight="700" fill="#17222D">Mie Goreng</text>
+    <text x="24" y="161" font-family="system-ui, sans-serif" font-size="10" fill="#5F6B76">Rp 10.000</text>
+
+    <rect x="140" y="126" width="116" height="46" rx="9" fill="#FFFFFF" stroke="#E8A91D" stroke-width="1.5"/>
+    <text x="148" y="144" font-family="system-ui, sans-serif" font-size="11" font-weight="700" fill="#17222D">Kopi Susu</text>
+    <text x="148" y="161" font-family="system-ui, sans-serif" font-size="10" fill="#5F6B76">Rp 7.000</text>
+    <rect x="226" y="133" width="22" height="16" rx="8" fill="#E8A91D"/>
+    <text x="237" y="145" text-anchor="middle" font-family="system-ui, sans-serif" font-size="9.5" font-weight="800" fill="#17222D">1x</text>
+
+    <!-- Payment method chips -->
+    <text x="16" y="194" font-family="system-ui, sans-serif" font-size="10" font-weight="700" fill="#5F6B76">PILIHAN BAYAR</text>
+    <rect x="16" y="202" width="74" height="32" rx="8" fill="#1B3A5C"/>
+    <text x="53" y="222" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10.5" font-weight="700" fill="#FFFFFF">Tunai</text>
+
+    <rect x="99" y="202" width="74" height="32" rx="8" fill="#FFFFFF" stroke="#1B3A5C"/>
+    <text x="136" y="222" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10.5" font-weight="700" fill="#1B3A5C">QRIS</text>
+
+    <rect x="182" y="202" width="74" height="32" rx="8" fill="#FFFFFF" stroke="#B46A00"/>
+    <text x="219" y="222" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10.5" font-weight="700" fill="#B46A00">Kasbon</text>
+
+    <!-- Bottom bar -->
+    <rect x="16" y="248" width="240" height="38" rx="10" fill="#1B3A5C"/>
+    <text x="30" y="271" font-family="system-ui, sans-serif" font-size="11" font-weight="700" fill="#E8A91D">Rp 32.000</text>
+    <text x="242" y="271" text-anchor="end" font-family="system-ui, sans-serif" font-size="11.5" font-weight="700" fill="#FFFFFF">Bayar &amp; Struk</text>
+  </g>
+</svg>
