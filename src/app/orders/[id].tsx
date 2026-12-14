@@ -22,6 +22,7 @@ import { FreeQuantityModal } from '@/components/FreeQuantityModal';
 import { MergeOrderModal } from '@/components/MergeOrderModal';
 import { TablePickerModal } from '@/components/TablePickerModal';
 import {
+  FontFamily,
   PRODUCT_CATEGORIES,
   Radius,
   Sizes,
@@ -32,12 +33,14 @@ import {
 import { useTheme } from '@/context/ThemeContext';
 import { MAX_TABLE_NUMBER, MIN_TABLE_NUMBER } from '@/db';
 import {
+  DEFAULT_FREQUENT_PRODUCTS_LIMIT,
   addOrderItem,
   cancelOrder,
   createOrder,
   getActiveOrderByTable,
   getOrderById,
   listProducts,
+  listTopOrderedProducts,
   makeOrderItemFree,
   mergeOrders,
   removeOrderItem,
@@ -95,6 +98,7 @@ export default function OrderScreen() {
 
   const [order, setOrder] = useState<OrderWithItems | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
+  const [topProductIds, setTopProductIds] = useState<number[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -158,8 +162,12 @@ export default function OrderScreen() {
     const activeOrderId = parsedRouteOrderId ?? persistedOrderIdRef.current;
     setLoadError(null);
     try {
-      const loadedProducts = await listProducts(db);
+      const [loadedProducts, loadedTopProducts] = await Promise.all([
+        listProducts(db),
+        listTopOrderedProducts(db, DEFAULT_FREQUENT_PRODUCTS_LIMIT),
+      ]);
       setProducts(loadedProducts);
+      setTopProductIds(loadedTopProducts.map((item) => item.id));
 
       if (activeOrderId !== null) {
         const loadedOrder = await getOrderById(db, activeOrderId);
@@ -650,6 +658,26 @@ export default function OrderScreen() {
     });
   }, [products, search, selectedCategory]);
 
+  const frequentRows = useMemo(() => {
+    const frequent: Product[] = [];
+    for (const productId of topProductIds) {
+      const product = productById.get(productId);
+      if (product) {
+        frequent.push(product);
+      }
+    }
+    const rows: Product[][] = [];
+    for (let index = 0; index < frequent.length; index += 2) {
+      rows.push(frequent.slice(index, index + 2));
+    }
+    return rows;
+  }, [topProductIds, productById]);
+
+  const showFrequentSection =
+    search.trim().length === 0 &&
+    selectedCategory === null &&
+    frequentRows.length > 0;
+
   const orderTitle = order
     ? order.tableNumber !== null
       ? `Meja ${order.tableNumber}`
@@ -1122,6 +1150,106 @@ export default function OrderScreen() {
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.listContent}
             ItemSeparatorComponent={() => <View style={styles.separator} />}
+            ListHeaderComponent={
+              showFrequentSection ? (
+                <View style={styles.frequentSection}>
+                  <View style={styles.frequentHeaderRow}>
+                    <View style={styles.frequentTitleGroup}>
+                      <Ionicons
+                        name="flame-outline"
+                        size={Sizes.iconBadge}
+                        color={colors.tintaInk}
+                      />
+                      <Text style={styles.frequentTitle}>Sering dipesan</Text>
+                    </View>
+                    <Text style={styles.frequentHint}>1 tap +1</Text>
+                  </View>
+
+                  <View style={styles.frequentGrid}>
+                    {frequentRows.map((row, rowIndex) => (
+                      <View
+                        key={`freq-row-${rowIndex}`}
+                        style={styles.frequentRow}
+                      >
+                        {row.map((product) => {
+                          const qtyInOrder =
+                            itemSummaryByProductId.get(product.id)?.totalQty ?? 0;
+                          const outOfStock = product.stock <= 0;
+                          const disabled = !product.isAvailable || outOfStock;
+                          const isLowStock =
+                            product.isAvailable &&
+                            product.stock > 0 &&
+                            product.stock <= LOW_STOCK_THRESHOLD;
+
+                          return (
+                            <Pressable
+                              key={product.id}
+                              style={({ pressed }) => [
+                                styles.frequentTile,
+                                qtyInOrder > 0 && styles.frequentTileSelected,
+                                disabled && styles.frequentTileDisabled,
+                                pressed && !disabled && styles.pressedSurface,
+                              ]}
+                              onPress={() => handleAddProduct(product)}
+                              disabled={disabled}
+                              accessibilityRole="button"
+                              accessibilityLabel={
+                                disabled
+                                  ? `${product.name}, habis`
+                                  : `Tambah cepat ${product.name}, ${formatRupiah(product.price)}, sisa stok ${product.stock}`
+                              }
+                            >
+                              <View style={styles.frequentTileTop}>
+                                <Text
+                                  style={[
+                                    styles.frequentTileName,
+                                    disabled && styles.textMuted,
+                                  ]}
+                                  numberOfLines={2}
+                                >
+                                  {product.name}
+                                </Text>
+                                {qtyInOrder > 0 && (
+                                  <View style={styles.frequentQtyBadge}>
+                                    <Text style={styles.frequentQtyText}>
+                                      {qtyInOrder}x
+                                    </Text>
+                                  </View>
+                                )}
+                              </View>
+                              <View style={styles.frequentTileBottom}>
+                                <Text
+                                  style={[
+                                    styles.frequentTilePrice,
+                                    disabled && styles.textMuted,
+                                  ]}
+                                >
+                                  {formatRupiah(product.price)}
+                                </Text>
+                                {disabled ? (
+                                  <Text style={styles.frequentHabisText}>
+                                    Habis
+                                  </Text>
+                                ) : isLowStock ? (
+                                  <Text style={styles.frequentLowStockText}>
+                                    Sisa {product.stock}
+                                  </Text>
+                                ) : null}
+                              </View>
+                            </Pressable>
+                          );
+                        })}
+                        {row.length === 1 && (
+                          <View style={styles.frequentCellSpacer} />
+                        )}
+                      </View>
+                    ))}
+                  </View>
+
+                  <Text style={styles.allMenuLabel}>Semua menu</Text>
+                </View>
+              ) : undefined
+            }
             ListEmptyComponent={
               <View style={styles.emptyCatalog}>
                 <Text style={styles.stateText}>
@@ -1742,6 +1870,109 @@ const createStyles = (colors: ThemeColors) =>
     listContent: {
       padding: Spacing.lg,
       flexGrow: 1,
+    },
+    frequentSection: {
+      marginBottom: Spacing.md,
+      gap: Spacing.sm,
+    },
+    frequentHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: Spacing.sm,
+    },
+    frequentTitleGroup: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: Spacing.xs,
+    },
+    frequentTitle: {
+      ...Typography.labelBold,
+      color: colors.tintaInk,
+    },
+    frequentHint: {
+      ...Typography.caption,
+      color: colors.abu,
+    },
+    frequentGrid: {
+      gap: Spacing.sm,
+    },
+    frequentRow: {
+      flexDirection: 'row',
+      gap: Spacing.sm,
+    },
+    frequentCellSpacer: {
+      flex: 1,
+    },
+    frequentTile: {
+      flex: 1,
+      minHeight: Sizes.cardRowMinHeight,
+      backgroundColor: colors.putih,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.controlBorder,
+      borderRadius: Radius.card,
+      paddingHorizontal: Spacing.md,
+      paddingVertical: Spacing.sm,
+      justifyContent: 'space-between',
+      gap: Spacing.xs,
+    },
+    frequentTileSelected: {
+      borderColor: colors.kopiBorder,
+      borderWidth: Sizes.secondaryBorderWidth,
+    },
+    frequentTileDisabled: {
+      opacity: 0.6,
+    },
+    frequentTileTop: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      justifyContent: 'space-between',
+      gap: Spacing.xs,
+    },
+    frequentTileName: {
+      ...Typography.labelBold,
+      color: colors.arang,
+      flex: 1,
+    },
+    frequentQtyBadge: {
+      backgroundColor: colors.kopi,
+      borderRadius: Radius.chip,
+      paddingHorizontal: Spacing.sm,
+      paddingVertical: Spacing.xs,
+      flexShrink: 0,
+    },
+    frequentQtyText: {
+      ...Typography.caption,
+      fontFamily: FontFamily.bold,
+      color: colors.onKopi,
+      fontVariant: ['tabular-nums'],
+    },
+    frequentTileBottom: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: Spacing.xs,
+    },
+    frequentTilePrice: {
+      ...Typography.caption,
+      color: colors.abu,
+      fontVariant: ['tabular-nums'],
+    },
+    frequentHabisText: {
+      ...Typography.caption,
+      fontFamily: FontFamily.bold,
+      color: colors.batalInk,
+    },
+    frequentLowStockText: {
+      ...Typography.caption,
+      fontFamily: FontFamily.bold,
+      color: colors.tintaInk,
+      fontVariant: ['tabular-nums'],
+    },
+    allMenuLabel: {
+      ...Typography.labelBold,
+      color: colors.abu,
+      marginTop: Spacing.xs,
     },
     separator: {
       height: Spacing.sm,

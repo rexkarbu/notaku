@@ -58,6 +58,9 @@ export const BACKUP_TABLES = [
   'equipment_logs',
   'expenses',
   'cash_deposits',
+  'shift_closings',
+  'kasbons',
+  'kasbon_payments',
 ] as const;
 
 const REQUIRED_TABLES = ['products', 'orders'] as const;

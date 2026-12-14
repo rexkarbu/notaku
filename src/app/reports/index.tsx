@@ -20,6 +20,7 @@ import {
   type CashDepositFormPayload,
 } from '@/components/CashDepositModal';
 import { DatePickerModal } from '@/components/DatePickerModal';
+import { KasTransaksiTable } from '@/components/KasTransaksiTable';
 import { type BackupReminderState, getBackupReminderState } from '@/db';
 import {
   Radius,
@@ -33,6 +34,8 @@ import {
   createCashDeposit,
   deleteCashDeposit,
   getDailyReport,
+  getLatestShiftClosingBefore,
+  getShiftClosing,
   updateCashDeposit,
 } from '@/repositories';
 import type {
@@ -42,6 +45,7 @@ import type {
   DailyRevenueBucket,
   ReportPeriodMode,
   ReportShift,
+  ShiftClosing,
 } from '@/types/database';
 import { consumeFlashMessage, formatFriendlyError } from '@/utils/feedback';
 import {
@@ -50,6 +54,10 @@ import {
   formatReportPdfHtml,
 } from '@/utils/reportExport';
 import { getLastBackupAt, getWarkopName } from '@/utils/settings';
+import {
+  calculateExpectedClosingCash,
+  calculateShiftSalesWithNonCash,
+} from '@/utils/shiftClosing';
 import {
   type LocalDateParts,
   SHIFT_MORNING_START_HOUR,
@@ -118,6 +126,10 @@ export default function ReportsScreen() {
   const [depositError, setDepositError] = useState<string | null>(null);
   const [exporting, setExporting] = useState<'pdf' | 'csv' | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [shiftClosing, setShiftClosing] = useState<ShiftClosing | null>(null);
+  const [prevShiftClosing, setPrevShiftClosing] = useState<ShiftClosing | null>(
+    null
+  );
 
   const calendarToday = getTodayLocalDate();
 
@@ -208,12 +220,24 @@ export default function ReportsScreen() {
     const requestId = ++loadRequestIdRef.current;
     setError(null);
     try {
-      const data = await getDailyReport(db, activeRange, {
-        useOperationalDay: true,
-      });
-      const lastBackupAt = await getLastBackupAt();
+      const shiftDateKey = toLocalDateKey(selectedDate);
+      const [data, lastBackupAt, closingRecord, previousClosingRecord] =
+        await Promise.all([
+          getDailyReport(db, activeRange, {
+            useOperationalDay: true,
+          }),
+          getLastBackupAt(),
+          periodMode === 'shift'
+            ? getShiftClosing(db, shiftDateKey, selectedShift)
+            : Promise.resolve(null),
+          periodMode === 'shift'
+            ? getLatestShiftClosingBefore(db, shiftDateKey, selectedShift)
+            : Promise.resolve(null),
+        ]);
       if (loadRequestIdRef.current === requestId) {
         setReport(data);
+        setShiftClosing(closingRecord);
+        setPrevShiftClosing(previousClosingRecord);
         const hasActivity =
           data.paidTransactionCount > 0 ||
           data.unpaidOrders.length > 0 ||
@@ -231,7 +255,7 @@ export default function ReportsScreen() {
         setLoading(false);
       }
     }
-  }, [activeRange, db]);
+  }, [activeRange, db, periodMode, selectedDate, selectedShift]);
 
   useFocusEffect(
     useCallback(() => {
@@ -354,6 +378,41 @@ export default function ReportsScreen() {
     [periodDailyRows]
   );
 
+  const shiftKasSummary = useMemo(() => {
+    if (periodMode !== 'shift' || !report) {
+      return null;
+    }
+    const prevCarryover =
+      prevShiftClosing !== null
+        ? Math.max(0, prevShiftClosing.physicalCash - prevShiftClosing.depositAmount)
+        : 0;
+    const openingCash = shiftClosing
+      ? shiftClosing.openingCash
+      : Math.max(0, prevCarryover + report.cashDepositsTotal);
+    const closingCash = shiftClosing ? shiftClosing.physicalCash : null;
+    const depositAmount = shiftClosing ? shiftClosing.depositAmount : 0;
+    const { nonCashSales, shiftSales } = calculateShiftSalesWithNonCash(
+      report,
+      shiftClosing?.nonCashAmount ?? null
+    );
+    const expectedCash = shiftClosing
+      ? shiftClosing.expectedCash
+      : calculateExpectedClosingCash({
+          openingCash,
+          cashRevenue: report.cashRevenue,
+          kasbonCashPaid: report.kasbonCashPaid,
+          cashExpenses: report.cashExpenses,
+        });
+    return {
+      openingCash,
+      closingCash,
+      nonCashSales,
+      shiftSales,
+      depositAmount,
+      expectedCash,
+    };
+  }, [periodMode, prevShiftClosing, report, shiftClosing]);
+
   const handleSaveDeposit = async (data: CashDepositFormPayload) => {
     if (savingDeposit || deletingDeposit) {
       return;
@@ -423,6 +482,7 @@ export default function ReportsScreen() {
         periodLabel: headerPeriodLabel,
         subtitle: periodMode === 'shift' ? shiftWindowSubtitle : undefined,
         dailyRows: periodMode !== 'shift' ? periodDailyRows : [],
+        shiftKasSummary,
       });
       const { uri } = await Print.printToFileAsync({ html });
       if (await Sharing.isAvailableAsync()) {
@@ -454,6 +514,7 @@ export default function ReportsScreen() {
         periodLabel: headerPeriodLabel,
         subtitle: periodMode === 'shift' ? shiftWindowSubtitle : undefined,
         dailyRows: periodMode !== 'shift' ? periodDailyRows : [],
+        shiftKasSummary,
       });
       const file = new File(
         Paths.cache,
@@ -857,6 +918,30 @@ export default function ReportsScreen() {
 
           {exportError && <Text style={styles.exportErrorText}>{exportError}</Text>}
 
+          {periodMode === 'shift' && shiftKasSummary && (
+            <KasTransaksiTable
+              openingCash={shiftKasSummary.openingCash}
+              closingCash={shiftKasSummary.closingCash}
+              nonCashSales={shiftKasSummary.nonCashSales}
+              shiftSales={shiftKasSummary.shiftSales}
+              depositAmount={shiftKasSummary.depositAmount}
+              expectedCash={shiftKasSummary.expectedCash}
+              cashExpenses={report.cashExpenses}
+              actionLabel={
+                shiftClosing ? 'Ubah / Kirim WA' : 'Isi Kas & Tutup Shift'
+              }
+              onActionPress={() =>
+                router.push({
+                  pathname: '/reports/close-shift',
+                  params: {
+                    date: toLocalDateKey(selectedDate),
+                    shift: selectedShift,
+                  },
+                })
+              }
+            />
+          )}
+
           {backupReminder.needed && (
             <Pressable
               style={({ pressed }) => [
@@ -1027,6 +1112,15 @@ export default function ReportsScreen() {
               </Text>
             </View>
 
+            {report.kasbonCashPaid > 0 && (
+              <View style={styles.drawerRow}>
+                <Text style={styles.drawerLabel}>Pelunasan kasbon (tunai)</Text>
+                <Text style={styles.drawerPositive}>
+                  +{formatRupiah(report.kasbonCashPaid)}
+                </Text>
+              </View>
+            )}
+
             <View style={styles.drawerRow}>
               <Text style={styles.drawerLabel}>Belanja dari laci tunai</Text>
               <Text style={styles.drawerNegative}>
@@ -1075,6 +1169,25 @@ export default function ReportsScreen() {
                 {formatRupiah(report.netTotal)}
               </Text>
             </View>
+
+            {report.openKasbonCount > 0 && (
+              <Pressable
+                style={({ pressed }) => [
+                  styles.drawerExpenseRow,
+                  pressed && styles.pressedSurface,
+                ]}
+                onPress={() => router.push('/kasbon')}
+                accessibilityRole="button"
+                accessibilityLabel="Lihat daftar kasbon belum lunas"
+              >
+                <Text style={styles.drawerLabel}>
+                  Piutang kasbon aktif ({report.openKasbonCount} belum lunas)
+                </Text>
+                <Text style={styles.drawerSummaryValue}>
+                  {formatRupiah(report.openKasbonTotal)}
+                </Text>
+              </Pressable>
+            )}
 
             {(report.cashDeposits.length > 0 || report.expenses.length > 0) && (
               <View style={styles.drawerExpenseList}>
@@ -2105,5 +2218,39 @@ const createStyles = (colors: ThemeColors) =>
     exportErrorText: {
       ...Typography.label,
       color: colors.batalInk,
+    },
+    closeShiftCard: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      minHeight: Sizes.cardRowMinHeight,
+      backgroundColor: colors.putih,
+      borderRadius: Radius.card,
+      borderWidth: Sizes.secondaryBorderWidth,
+      borderColor: colors.tintaInk,
+      paddingHorizontal: Spacing.lg,
+      paddingVertical: Spacing.md,
+      gap: Spacing.sm,
+    },
+    closeShiftCardDone: {
+      borderColor: colors.lunas,
+    },
+    closeShiftInfo: {
+      flex: 1,
+      gap: Spacing.xs,
+    },
+    closeShiftTitleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: Spacing.xs,
+    },
+    closeShiftTitle: {
+      ...Typography.bodyBold,
+      color: colors.arang,
+    },
+    closeShiftSub: {
+      ...Typography.label,
+      color: colors.abu,
+      fontVariant: ['tabular-nums'],
     },
   });

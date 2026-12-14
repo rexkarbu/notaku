@@ -23,13 +23,18 @@ import {
   Typography,
 } from '@/constants/theme';
 import { useTheme } from '@/context/ThemeContext';
-import { getOrderById, payOrder, payPartialOrder } from '@/repositories';
+import {
+  createKasbonFromOrder,
+  getOrderById,
+  payOrder,
+  payPartialOrder,
+} from '@/repositories';
 import type {
   OrderWithItems,
   PaymentMethod,
   SplitBillSelection,
 } from '@/types/database';
-import { formatFriendlyError } from '@/utils/feedback';
+import { formatFriendlyError, setFlashMessage } from '@/utils/feedback';
 import {
   formatRupiah,
   formatThousands,
@@ -38,6 +43,7 @@ import {
 import { triggerLightHaptic } from '@/utils/haptics';
 
 const QUICK_AMOUNTS = [10000, 20000, 50000, 100000] as const;
+type PayOption = PaymentMethod | 'kasbon';
 
 export default function PayOrderScreen() {
   const db = useSQLiteContext();
@@ -57,8 +63,10 @@ export default function PayOrderScreen() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [payMode, setPayMode] = useState<'full' | 'split'>('full');
   const [splitQuantities, setSplitQuantities] = useState<Record<number, number>>({});
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
+  const [paymentMethod, setPaymentMethod] = useState<PayOption>('cash');
   const [cashText, setCashText] = useState('');
+  const [kasbonCustomer, setKasbonCustomer] = useState('');
+  const [kasbonNote, setKasbonNote] = useState('');
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -147,7 +155,7 @@ export default function PayOrderScreen() {
     setCashText(formatThousands(amount));
   };
 
-  const handleSelectMethod = (nextMethod: PaymentMethod) => {
+  const handleSelectMethod = (nextMethod: PayOption) => {
     setSubmitError(null);
     setPaymentMethod(nextMethod);
   };
@@ -155,6 +163,9 @@ export default function PayOrderScreen() {
   const handleSelectPayMode = (nextMode: 'full' | 'split') => {
     setSubmitError(null);
     setPayMode(nextMode);
+    if (nextMode === 'split' && paymentMethod === 'kasbon') {
+      setPaymentMethod('cash');
+    }
   };
 
   const handleSetSplitQty = (orderItemId: number, maxQty: number, nextQty: number) => {
@@ -193,7 +204,13 @@ export default function PayOrderScreen() {
     hasValidSelection &&
     !submitting &&
     (paymentMethod === 'qris' ||
-      (cashReceived !== null && cashReceived >= payableTotal));
+      (paymentMethod === 'kasbon' &&
+        payMode === 'full' &&
+        order.total > 0 &&
+        kasbonCustomer.trim().length > 0) ||
+      (paymentMethod === 'cash' &&
+        cashReceived !== null &&
+        cashReceived >= payableTotal));
 
   const handleConfirmPayment = async () => {
     if (!canConfirm || order === null) {
@@ -207,6 +224,17 @@ export default function PayOrderScreen() {
     setSubmitting(true);
     setSubmitError(null);
     try {
+      if (paymentMethod === 'kasbon') {
+        const created = await createKasbonFromOrder(db, order.id, {
+          customerName: kasbonCustomer.trim(),
+          note: kasbonNote.trim().length > 0 ? kasbonNote.trim() : null,
+        });
+        void triggerLightHaptic();
+        setFlashMessage(`Dipindah ke Kasbon atas nama ${created.customerName}.`);
+        router.replace('/');
+        return;
+      }
+
       let paidOrder: OrderWithItems;
       if (payMode === 'split') {
         const result = await payPartialOrder(db, order.id, {
@@ -601,6 +629,36 @@ export default function PayOrderScreen() {
                   QRIS
                 </Text>
               </Pressable>
+
+              {payMode === 'full' && order.total > 0 && (
+                <Pressable
+                  style={[
+                    styles.methodButton,
+                    paymentMethod === 'kasbon' && styles.methodButtonKasbon,
+                  ]}
+                  onPress={() => handleSelectMethod('kasbon')}
+                  disabled={submitting}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: paymentMethod === 'kasbon' }}
+                  accessibilityLabel="Catat sebagai Kasbon bayar nanti"
+                >
+                  <Ionicons
+                    name="book-outline"
+                    size={Sizes.iconInline}
+                    color={
+                      paymentMethod === 'kasbon' ? colors.onKopi : colors.arang
+                    }
+                  />
+                  <Text
+                    style={[
+                      styles.methodText,
+                      paymentMethod === 'kasbon' && styles.methodTextKasbon,
+                    ]}
+                  >
+                    Kasbon
+                  </Text>
+                </Pressable>
+              )}
             </View>
           </View>
 
@@ -739,6 +797,40 @@ export default function PayOrderScreen() {
                 )}
               </View>
             </>
+          ) : paymentMethod === 'kasbon' ? (
+            <View style={styles.card}>
+              <Text style={styles.sectionLabel}>Catat sebagai Kasbon</Text>
+              <Text style={styles.changePlaceholder}>
+                Meja akan langsung dibebaskan. Tagihan tidak masuk ke laci hari ini dan tercatat di daftar Kasbon untuk dicicil atau dilunasi nanti.
+              </Text>
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>Nama pelanggan</Text>
+                <TextInput
+                  style={styles.kasbonInput}
+                  value={kasbonCustomer}
+                  onChangeText={(next) => {
+                    setSubmitError(null);
+                    setKasbonCustomer(next);
+                  }}
+                  placeholder="Contoh: Pak Budi, Mas Dani"
+                  placeholderTextColor={colors.abu}
+                  editable={!submitting}
+                  accessibilityLabel="Nama pelanggan kasbon"
+                />
+              </View>
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>Catatan (opsional)</Text>
+                <TextInput
+                  style={styles.kasbonInput}
+                  value={kasbonNote}
+                  onChangeText={setKasbonNote}
+                  placeholder="Contoh: Bayar besok sore"
+                  placeholderTextColor={colors.abu}
+                  editable={!submitting}
+                  accessibilityLabel="Catatan kasbon"
+                />
+              </View>
+            </View>
           ) : (
             <View style={[styles.card, hasValidSelection && styles.cardSufficient]}>
               <Text style={styles.sectionLabel}>Pembayaran QRIS</Text>
@@ -802,7 +894,11 @@ export default function PayOrderScreen() {
                 !canConfirm && styles.confirmButtonTextDisabled,
               ]}
             >
-              {submitting ? 'Memproses...' : 'Konfirmasi Bayar'}
+              {submitting
+                ? 'Memproses...'
+                : paymentMethod === 'kasbon'
+                  ? 'Simpan sebagai Kasbon'
+                  : 'Konfirmasi Bayar'}
             </Text>
           </Pressable>
         </View>
@@ -1183,5 +1279,22 @@ const createStyles = (colors: ThemeColors) =>
     },
     confirmButtonTextDisabled: {
       color: colors.abu,
+    },
+    methodButtonKasbon: {
+      backgroundColor: colors.kopi,
+      borderColor: colors.kopiBorder,
+    },
+    methodTextKasbon: {
+      color: colors.onKopi,
+    },
+    kasbonInput: {
+      minHeight: Sizes.touchMin,
+      backgroundColor: colors.kertas,
+      borderWidth: Sizes.borderWidth,
+      borderColor: colors.controlBorder,
+      borderRadius: Radius.input,
+      paddingHorizontal: Spacing.md,
+      ...Typography.body,
+      color: colors.arang,
     },
   });

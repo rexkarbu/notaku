@@ -213,6 +213,90 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    version: 10,
+    up: async (db) => {
+      await db.execAsync(`
+        CREATE TABLE IF NOT EXISTS shift_closings (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          shift_date TEXT NOT NULL CHECK (length(trim(shift_date)) > 0),
+          shift TEXT NOT NULL CHECK (shift IN ('morning', 'night')),
+          expected_cash INTEGER NOT NULL CHECK (typeof(expected_cash) = 'integer'),
+          physical_cash INTEGER NOT NULL CHECK (typeof(physical_cash) = 'integer' AND physical_cash >= 0),
+          difference INTEGER NOT NULL CHECK (typeof(difference) = 'integer'),
+          breakdown_json TEXT NOT NULL,
+          cashier_name TEXT,
+          note TEXT,
+          closed_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+          UNIQUE (shift_date, shift)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_shift_closings_closed_at
+          ON shift_closings (closed_at DESC, id DESC);
+      `);
+    },
+  },
+  {
+    version: 11,
+    up: async (db) => {
+      await db.execAsync(`
+        CREATE TABLE IF NOT EXISTS kasbons (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          order_id INTEGER REFERENCES orders(id) ON DELETE SET NULL,
+          customer_name TEXT NOT NULL CHECK (length(trim(customer_name)) > 0),
+          total_amount INTEGER NOT NULL CHECK (typeof(total_amount) = 'integer' AND total_amount > 0),
+          paid_amount INTEGER NOT NULL DEFAULT 0 CHECK (
+            typeof(paid_amount) = 'integer' AND paid_amount >= 0 AND paid_amount <= total_amount
+          ),
+          status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'paid')),
+          items_summary TEXT,
+          note TEXT,
+          created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+          paid_at TEXT
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_kasbons_status_created
+          ON kasbons (status, created_at DESC, id DESC);
+
+        CREATE TABLE IF NOT EXISTS kasbon_payments (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          kasbon_id INTEGER NOT NULL REFERENCES kasbons(id) ON DELETE CASCADE,
+          amount INTEGER NOT NULL CHECK (typeof(amount) = 'integer' AND amount > 0),
+          payment_method TEXT NOT NULL DEFAULT 'cash' CHECK (payment_method IN ('cash', 'qris')),
+          note TEXT,
+          paid_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_kasbon_payments_paid_at
+          ON kasbon_payments (paid_at DESC, id DESC);
+
+        CREATE INDEX IF NOT EXISTS idx_kasbon_payments_kasbon_id
+          ON kasbon_payments (kasbon_id, id DESC);
+      `);
+    },
+  },
+  {
+    version: 12,
+    up: async (db) => {
+      await db.execAsync(`
+        ALTER TABLE shift_closings
+          ADD COLUMN opening_cash INTEGER NOT NULL DEFAULT 0 CHECK (typeof(opening_cash) = 'integer' AND opening_cash >= 0);
+        ALTER TABLE shift_closings
+          ADD COLUMN deposit_amount INTEGER NOT NULL DEFAULT 0 CHECK (typeof(deposit_amount) = 'integer' AND deposit_amount >= 0);
+      `);
+    },
+  },
+  {
+    version: 13,
+    up: async (db) => {
+      await db.execAsync(`
+        ALTER TABLE shift_closings
+          ADD COLUMN non_cash_amount INTEGER CHECK (
+            non_cash_amount IS NULL OR (typeof(non_cash_amount) = 'integer' AND non_cash_amount >= 0)
+          );
+      `);
+    },
+  },
 ];
 
 export async function runTransaction<T>(

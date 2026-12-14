@@ -5,12 +5,22 @@ import {
   formatRupiah,
 } from './format';
 
+export interface ShiftKasExportSummary {
+  openingCash: number;
+  closingCash: number | null;
+  nonCashSales?: number;
+  shiftSales?: number;
+  depositAmount: number;
+  expectedCash: number;
+}
+
 export interface ReportExportMeta {
   warkopName: string;
   periodLabel: string;
   subtitle?: string;
   exportedAt?: string;
   dailyRows?: DailyRevenueBucket[];
+  shiftKasSummary?: ShiftKasExportSummary | null;
 }
 
 function escapeCsvCell(value: string | number | null | undefined): string {
@@ -65,12 +75,38 @@ export function formatReportCsv(
     lines.push(csvRow(['Rentang', meta.subtitle]));
   }
   lines.push(csvRow(['Diekspor pada', formatDateTimeId(exportedAt)]));
+  if (meta.shiftKasSummary) {
+    const kas = meta.shiftKasSummary;
+    const nonCashSales = kas.nonCashSales ?? report.qrisRevenue;
+    const shiftSales = kas.shiftSales ?? report.totalRevenue;
+    const cashChange =
+      kas.closingCash !== null ? kas.closingCash - kas.openingCash : '';
+    lines.push('');
+    lines.push(csvRow(['1. KAS DAN TRANSAKSI']));
+    lines.push(csvRow(['Kas awal', kas.openingCash]));
+    lines.push(
+      csvRow(['Kas akhir', kas.closingCash !== null ? kas.closingCash : ''])
+    );
+    lines.push(csvRow(['Transaksi non-tunai', nonCashSales]));
+    lines.push(csvRow(['Penjualan shift', shiftSales]));
+    lines.push(csvRow(['Selisih kas', cashChange]));
+    lines.push(
+      csvRow([
+        'Jumlah Setoran',
+        kas.depositAmount > 0 ? kas.depositAmount : '',
+      ])
+    );
+    lines.push('');
+  }
   lines.push(csvRow(['Total Penjualan (Lunas)', report.totalRevenue]));
   lines.push(csvRow(['Tunai Masuk (Lunas)', report.cashRevenue]));
   lines.push(csvRow(['Transaksi Tunai', report.cashTransactionCount]));
   lines.push(csvRow(['QRIS Masuk (Lunas)', report.qrisRevenue]));
   lines.push(csvRow(['Transaksi QRIS', report.qrisTransactionCount]));
   lines.push(csvRow(['Total Transaksi Lunas', report.paidTransactionCount]));
+  lines.push(csvRow(['Pelunasan Kasbon (Tunai)', report.kasbonCashPaid]));
+  lines.push(csvRow(['Pelunasan Kasbon (QRIS)', report.kasbonQrisPaid]));
+  lines.push(csvRow(['Piutang Kasbon Aktif', report.openKasbonTotal]));
   lines.push(csvRow(['Penyesuaian Saldo Laci', report.cashDepositsTotal]));
   lines.push(csvRow(['Penyesuaian Saldo QRIS', report.qrisDepositsTotal]));
   lines.push(csvRow(['Belanja dari Laci Tunai', report.cashExpenses]));
@@ -372,6 +408,35 @@ export function formatReportPdfHtml(
       font-weight: 700;
       background: #F3F5F6;
     }
+    .kas-title {
+      font-size: 13px;
+      font-weight: 800;
+      color: #B46A00;
+      margin: 14px 0 6px 0;
+      letter-spacing: 0.3px;
+    }
+    .kas-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 14px;
+    }
+    .kas-table th {
+      background: #1B3A5C;
+      color: #FFFFFF;
+      border: 1px solid #1B3A5C;
+      padding: 7px 8px;
+      font-size: 11px;
+    }
+    .kas-table td {
+      border: 1px solid #8A96A3;
+      padding: 7px 8px;
+      font-size: 12px;
+      background: #FFFFFF;
+    }
+    .deposit-label {
+      color: #B3392F;
+      font-weight: 700;
+    }
   </style>
 </head>
 <body>
@@ -380,6 +445,56 @@ export function formatReportPdfHtml(
     <p class="meta">Periode: <strong>${escapeHtml(meta.periodLabel)}</strong>${meta.subtitle ? ` (${escapeHtml(meta.subtitle)})` : ''}</p>
     <p class="meta">Dicetak: ${escapeHtml(formatDateTimeId(exportedAt))}</p>
   </div>
+
+  ${
+    meta.shiftKasSummary
+      ? (() => {
+          const kas = meta.shiftKasSummary;
+          const nonCashSales = kas.nonCashSales ?? report.qrisRevenue;
+          const shiftSales = kas.shiftSales ?? report.totalRevenue;
+          const cashChange =
+            kas.closingCash !== null ? kas.closingCash - kas.openingCash : null;
+          const cashChangeLabel =
+            cashChange === null
+              ? '-'
+              : cashChange < 0
+                ? `-${formatRupiah(Math.abs(cashChange))}`
+                : formatRupiah(cashChange);
+          return `
+  <h2 class="kas-title">1. KAS DAN TRANSAKSI</h2>
+  <table class="kas-table">
+    <thead>
+      <tr>
+        <th>Keterangan</th>
+        <th class="num">Jumlah</th>
+        <th>Keterangan</th>
+        <th class="num">Jumlah</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Kas awal</td>
+        <td class="num"><strong>${escapeHtml(formatRupiah(kas.openingCash))}</strong></td>
+        <td>Penjualan shift</td>
+        <td class="num"><strong>${escapeHtml(formatRupiah(shiftSales))}</strong></td>
+      </tr>
+      <tr>
+        <td>Kas akhir</td>
+        <td class="num"><strong>${kas.closingCash !== null ? escapeHtml(formatRupiah(kas.closingCash)) : 'Belum diisi'}</strong></td>
+        <td>Selisih kas</td>
+        <td class="num"><strong>${escapeHtml(cashChangeLabel)}</strong></td>
+      </tr>
+      <tr>
+        <td>Transaksi non-tunai</td>
+        <td class="num"><strong>${escapeHtml(formatRupiah(nonCashSales))}</strong></td>
+        <td class="deposit-label">Jumlah Setoran</td>
+        <td class="num deposit-label">${kas.depositAmount > 0 ? escapeHtml(formatRupiah(kas.depositAmount)) : '-'}</td>
+      </tr>
+    </tbody>
+  </table>`;
+        })()
+      : ''
+  }
 
   <div class="kpi-grid">
     <div class="kpi-card">
@@ -407,6 +522,11 @@ export function formatReportPdfHtml(
         <td>Tunai masuk dari penjualan</td>
         <td class="num pos">+${escapeHtml(formatRupiah(report.cashRevenue))}</td>
       </tr>
+      ${
+        report.kasbonCashPaid > 0
+          ? `<tr><td>Pelunasan kasbon (Tunai)</td><td class="num pos">+${escapeHtml(formatRupiah(report.kasbonCashPaid))}</td></tr>`
+          : ''
+      }
       <tr>
         <td>Belanja dari laci tunai</td>
         <td class="num neg">-${escapeHtml(formatRupiah(report.cashExpenses))}</td>

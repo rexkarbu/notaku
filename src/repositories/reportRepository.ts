@@ -13,6 +13,10 @@ import {
 } from '../utils/format';
 import { listCashDeposits } from './cashDepositRepository';
 import { listExpenses } from './expenseRepository';
+import {
+  getOpenKasbonSummary,
+  listKasbonPaymentsInRange,
+} from './kasbonRepository';
 import { ORDER_SELECT, type OrderRow, mapOrder } from './orderRepository';
 
 export interface ReportQueryOptions {
@@ -141,10 +145,23 @@ export async function getDailyReport(
 
   const unpaidTotal = unpaidOrders.reduce((sum, order) => sum + order.total, 0);
 
-  const [expenses, cashDeposits] = await Promise.all([
-    listExpenses(db, { range }),
-    listCashDeposits(db, { range }),
-  ]);
+  const [expenses, cashDeposits, kasbonPayments, openKasbon] =
+    await Promise.all([
+      listExpenses(db, { range }),
+      listCashDeposits(db, { range }),
+      listKasbonPaymentsInRange(db, range),
+      getOpenKasbonSummary(db),
+    ]);
+  let kasbonCashPaid = 0;
+  let kasbonQrisPaid = 0;
+  for (const payment of kasbonPayments) {
+    if (payment.paymentMethod === 'qris') {
+      kasbonQrisPaid += payment.amount;
+    } else {
+      kasbonCashPaid += payment.amount;
+    }
+  }
+  const kasbonTotalPaid = kasbonCashPaid + kasbonQrisPaid;
   let totalExpenses = 0;
   let cashExpenses = 0;
   let qrisExpenses = 0;
@@ -197,11 +214,19 @@ export async function getDailyReport(
     totalExpenses,
     cashExpenses,
     qrisExpenses,
-    netCashInDrawer: cashDepositsTotal + cashRevenue - cashExpenses,
-    netQrisBalance: qrisDepositsTotal + qrisRevenue - qrisExpenses,
-    netTotal: totalRevenue - totalExpenses,
+    kasbonCashPaid,
+    kasbonQrisPaid,
+    kasbonTotalPaid,
+    openKasbonCount: openKasbon.count,
+    openKasbonTotal: openKasbon.totalRemaining,
+    netCashInDrawer:
+      cashDepositsTotal + cashRevenue + kasbonCashPaid - cashExpenses,
+    netQrisBalance:
+      qrisDepositsTotal + qrisRevenue + kasbonQrisPaid - qrisExpenses,
+    netTotal: totalRevenue + kasbonTotalPaid - totalExpenses,
     cashDeposits,
     expenses,
+    kasbonPayments,
     topProducts,
     dailyBreakdown,
     paidOrders,

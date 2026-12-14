@@ -57,10 +57,12 @@ const {
   resolveThemeMode,
 } = await import('../src/constants/palette.ts');
 const {
+  DEFAULT_FREQUENT_PRODUCTS_LIMIT,
   createProduct,
   getProductById,
   listProducts,
   listCategories,
+  listTopOrderedProducts,
   updateProduct,
   setProductStock,
   deleteProduct,
@@ -123,6 +125,30 @@ const {
   formatReportCsv,
   formatReportPdfHtml,
 } = await import('../src/utils/reportExport.ts');
+const {
+  saveShiftClosing,
+  getShiftClosing,
+  getLatestShiftClosingBefore,
+  listShiftClosings,
+  deleteShiftClosing,
+} = await import('../src/repositories/shiftClosingRepository.ts');
+const {
+  calculatePhysicalCashTotal,
+  calculateCashDifference,
+  calculateExpectedClosingCash,
+  calculateShiftSalesWithNonCash,
+  formatShiftClosingWhatsAppText,
+} = await import('../src/utils/shiftClosing.ts');
+const {
+  createKasbon,
+  createKasbonFromOrder,
+  getKasbonById,
+  listKasbons,
+  getOpenKasbonSummary,
+  payKasbon,
+  listKasbonPayments,
+  deleteKasbon,
+} = await import('../src/repositories/kasbonRepository.ts');
 
 function createTestDb(dbPath = ':memory:') {
   const sqlite = new DatabaseSync(dbPath);
@@ -1883,4 +1909,560 @@ test('report export formats CSV with BOM/escaping and HTML for PDF cleanly', asy
   assert.ok(html.includes('Warkop &lt;Maju&gt; - Laporan Penjualan'));
   assert.ok(html.includes('Kopi, &quot;Spesial&quot;'));
   assert.ok(html.includes('Rp 105.000'));
+});
+
+test('shift closing counts cash denominations, tracks exact/over/short difference, formats WA text, and persists in backup', async () => {
+  const db = createTestDb();
+  await migrateDatabase(db);
+
+  const breakdown = {
+    n100000: 1, // 100.000
+    n50000: 1, // 50.000
+    n20000: 1, // 20.000
+    n10000: 1, // 10.000
+    n5000: 1, // 5.000
+    n2000: 2, // 4.000
+    n1000: 1, // 1.000
+    coinsAmount: 3500, // 3.500
+  };
+  assert.equal(calculatePhysicalCashTotal(breakdown), 193500);
+
+  assert.equal(calculateCashDifference(193500, 193500).status, 'exact');
+  assert.deepEqual(calculateCashDifference(195000, 193500), {
+    diff: 1500,
+    status: 'over',
+    label: 'Lebih +Rp 1.500',
+  });
+  assert.deepEqual(calculateCashDifference(190000, 193500), {
+    diff: -3500,
+    status: 'short',
+    label: 'Kurang -Rp 3.500',
+  });
+
+  // Create shift activity on Dec 8 morning: 100k modal + 100k cash sales - 10k cash expense = 190.000 expected.
+  const kopi = await createProduct(db, {
+    name: 'Kopi Tubruk',
+    price: 10000,
+    category: 'Kopi',
+    stock: 30,
+  });
+  const order = await createOrder(db, { tableNumber: 1 });
+  await addOrderItem(db, order.id, kopi.id, 10);
+  await payOrder(db, order.id, {
+    paymentMethod: 'cash',
+    cashReceived: 100000,
+    paidAt: new Date(2026, 11, 8, 10, 0, 0).toISOString(),
+  });
+  await createCashDeposit(db, {
+    title: 'Modal awal laci',
+    amount: 100000,
+    createdAt: new Date(2026, 11, 8, 7, 30, 0).toISOString(),
+  });
+  await createExpense(db, {
+    title: 'Es batu',
+    category: 'Bahan Baku',
+    amount: 10000,
+    source: 'cash',
+    createdAt: new Date(2026, 11, 8, 12, 0, 0).toISOString(),
+  });
+
+  const shiftDate = { year: 2026, month: 12, day: 8 };
+  const shiftRange = getShiftUtcRange(shiftDate, 'morning');
+  const report = await getDailyReport(db, shiftRange);
+  assert.equal(report.netCashInDrawer, 190000);
+
+  const saved = await saveShiftClosing(db, {
+    shiftDate: '2026-12-08',
+    shift: 'morning',
+    expectedCash: report.netCashInDrawer,
+    breakdown,
+    cashierName: 'Budi',
+    note: 'Receh aman untuk shift malam',
+    closedAt: '2026-12-08T12:05:00.000Z',
+  });
+  assert.equal(saved.physicalCash, 193500);
+  assert.equal(saved.difference, 3500);
+  assert.equal(saved.cashierName, 'Budi');
+
+  // Re-saving same shift date + shift upserts rather than duplicating.
+  const updated = await saveShiftClosing(db, {
+    shiftDate: '2026-12-08',
+    shift: 'morning',
+    expectedCash: 190000,
+    breakdown: { ...breakdown, coinsAmount: 0 }, // 190.000 exact!
+    cashierName: 'Budi',
+    note: 'Hitung ulang pas',
+    closedAt: '2026-12-08T12:10:00.000Z',
+  });
+  assert.equal(updated.physicalCash, 190000);
+  assert.equal(updated.difference, 0);
+  assert.equal((await listShiftClosings(db)).length, 1);
+
+  const waText = formatShiftClosingWhatsAppText({
+    warkopName: 'Warkop NotaKu',
+    shiftDate,
+    shift: 'morning',
+    report,
+    breakdown: updated.breakdown,
+    physicalCash: updated.physicalCash,
+    expectedCash: updated.expectedCash,
+    cashierName: updated.cashierName,
+    note: updated.note,
+    closedAt: updated.closedAt,
+  });
+  assert.ok(waText.includes('*LAPORAN TUTUP SHIFT - Warkop NotaKu*'));
+  assert.ok(waText.includes('Rp 100.000 x 1 = Rp 100.000'));
+  assert.ok(waText.includes('*SELISIH : PAS (Rp 0)*'));
+  assert.ok(waText.includes('Kasir   : Budi'));
+  assert.ok(!waText.includes('\u2014'));
+
+  // Backup and restore round-trips shift_closings cleanly.
+  const backup = parseBackup(serializeBackup(await createBackup(db)));
+  assert.equal(backup.tables.shift_closings.length, 1);
+  const restored = createTestDb();
+  await migrateDatabase(restored);
+  await restoreBackup(restored, backup);
+  const loaded = await getShiftClosing(restored, '2026-12-08', 'morning');
+  assert.equal(loaded.physicalCash, 190000);
+  assert.equal(loaded.note, 'Hitung ulang pas');
+
+  assert.equal(await deleteShiftClosing(restored, loaded.id), true);
+  assert.equal(await getShiftClosing(restored, '2026-12-08', 'morning'), null);
+});
+
+test('kasbon: move table order to customer debt, pay via Tunai/QRIS on another day, report & backup', async () => {
+  const db = createTestDb();
+  await migrateDatabase(db);
+
+  const kopi = await createProduct(db, {
+    name: 'Kopi Tubruk',
+    price: 5000,
+    category: 'Kopi',
+    stock: 10,
+  });
+
+  // Day 1: Meja 3 orders 2x Kopi Tubruk (Rp 10.000), stock becomes 8.
+  const day1Date = { year: 2026, month: 12, day: 10 };
+  const day1Iso = new Date(2026, 11, 10, 10, 0, 0, 0).toISOString();
+  const order = await createOrder(db, {
+    tableNumber: 3,
+    note: 'Langganan bengkel',
+  });
+  await addOrderItem(db, order.id, kopi.id, 2);
+  assert.equal((await getProductById(db, kopi.id)).stock, 8);
+
+  // Move order to Kasbon: table 3 becomes free, stock stays 8, Day 1 drawer stays 0.
+  const kasbon = await createKasbonFromOrder(db, order.id, {
+    customerName: 'Pak Slamet',
+    note: 'Bayar hari Jumat',
+    createdAt: day1Iso,
+  });
+  assert.equal(kasbon.customerName, 'Pak Slamet');
+  assert.equal(kasbon.totalAmount, 10000);
+  assert.equal(kasbon.paidAmount, 0);
+  assert.equal(kasbon.remainingAmount, 10000);
+  assert.equal(kasbon.status, 'open');
+  assert.equal(kasbon.itemsSummary, '2x Kopi Tubruk');
+  assert.equal(kasbon.note, 'Bayar hari Jumat');
+
+  assert.equal(await getActiveOrderByTable(db, 3), null);
+  assert.equal((await getOrderById(db, order.id)).status, 'cancelled');
+  assert.equal((await getProductById(db, kopi.id)).stock, 8);
+
+  const day1Range = getShiftUtcRange(day1Date, 'morning');
+  const day1Report = await getDailyReport(db, day1Range);
+  assert.equal(day1Report.totalRevenue, 0);
+  assert.equal(day1Report.netCashInDrawer, 0);
+  assert.equal(day1Report.kasbonTotalPaid, 0);
+  assert.equal(day1Report.openKasbonCount, 1);
+  assert.equal(day1Report.openKasbonTotal, 10000);
+
+  // Day 2: Partial payment Rp 4.000 via Tunai, then payoff Rp 6.000 via QRIS.
+  const day2Date = { year: 2026, month: 12, day: 11 };
+  const day2Pay1Iso = new Date(2026, 11, 11, 9, 0, 0, 0).toISOString();
+  const day2Pay2Iso = new Date(2026, 11, 11, 11, 0, 0, 0).toISOString();
+
+  const afterPartial = await payKasbon(db, kasbon.id, {
+    amount: 4000,
+    paymentMethod: 'cash',
+    note: 'Cicil pertama',
+    paidAt: day2Pay1Iso,
+  });
+  assert.equal(afterPartial.status, 'open');
+  assert.equal(afterPartial.paidAmount, 4000);
+  assert.equal(afterPartial.remainingAmount, 6000);
+  assert.equal(afterPartial.paidAt, null);
+
+  await assert.rejects(
+    () =>
+      payKasbon(db, kasbon.id, {
+        amount: 7000,
+        paymentMethod: 'cash',
+        paidAt: day2Pay2Iso,
+      }),
+    /melebihi sisa kasbon/i
+  );
+
+  const afterFull = await payKasbon(db, kasbon.id, {
+    amount: 6000,
+    paymentMethod: 'qris',
+    note: 'Pelunasan QRIS',
+    paidAt: day2Pay2Iso,
+  });
+  assert.equal(afterFull.status, 'paid');
+  assert.equal(afterFull.paidAmount, 10000);
+  assert.equal(afterFull.remainingAmount, 0);
+  assert.equal(afterFull.paidAt, day2Pay2Iso);
+
+  await assert.rejects(
+    () =>
+      payKasbon(db, kasbon.id, {
+        amount: 1000,
+        paymentMethod: 'cash',
+        paidAt: day2Pay2Iso,
+      }),
+    /sudah lunas/i
+  );
+
+  const payments = await listKasbonPayments(db, kasbon.id);
+  assert.equal(payments.length, 2);
+
+  const day2Range = getShiftUtcRange(day2Date, 'morning');
+  const day2Report = await getDailyReport(db, day2Range);
+  assert.equal(day2Report.totalRevenue, 0);
+  assert.equal(day2Report.kasbonCashPaid, 4000);
+  assert.equal(day2Report.kasbonQrisPaid, 6000);
+  assert.equal(day2Report.kasbonTotalPaid, 10000);
+  assert.equal(day2Report.netCashInDrawer, 4000);
+  assert.equal(day2Report.netQrisBalance, 6000);
+  assert.equal(day2Report.netTotal, 10000);
+  assert.equal(day2Report.openKasbonCount, 0);
+  assert.equal(day2Report.openKasbonTotal, 0);
+  assert.equal(day2Report.kasbonPayments.length, 2);
+
+  // Reports CSV / PDF / WhatsApp shift closing reflect kasbon repayment cleanly.
+  const csv = formatReportCsv(day2Report, {
+    warkopName: 'Warkop NotaKu',
+    periodLabel: 'Shift Pagi',
+    subtitle: '11 Des 2026',
+  });
+  assert.ok(csv.includes('Pelunasan Kasbon (Tunai),4000'));
+  assert.ok(csv.includes('Pelunasan Kasbon (QRIS),6000'));
+
+  const html = formatReportPdfHtml(day2Report, {
+    warkopName: 'Warkop NotaKu',
+    periodLabel: 'Shift Pagi',
+    subtitle: '11 Des 2026',
+  });
+  assert.ok(html.includes('Pelunasan kasbon (Tunai)'));
+  assert.ok(html.includes('Rp 4.000'));
+
+  const waText = formatShiftClosingWhatsAppText({
+    warkopName: 'Warkop NotaKu',
+    shiftDate: day2Date,
+    shift: 'morning',
+    report: day2Report,
+    breakdown: {
+      n100000: 0,
+      n50000: 0,
+      n20000: 0,
+      n10000: 0,
+      n5000: 0,
+      n2000: 2,
+      n1000: 0,
+      coinsAmount: 0,
+    },
+    physicalCash: 4000,
+    expectedCash: day2Report.netCashInDrawer,
+    cashierName: 'Rina',
+    note: null,
+    closedAt: day2Pay2Iso,
+  });
+  assert.ok(waText.includes('Bayar kasbon'));
+  assert.ok(!waText.includes('\u2014'));
+
+  // Manual kasbon creation, status & search filters.
+  const manual = await createKasbon(db, {
+    customerName: 'Mas Agus',
+    totalAmount: 15000,
+    itemsSummary: '1x Mie Goreng, 1x Es Teh',
+    note: 'Ojek depan gang',
+    createdAt: day2Pay2Iso,
+  });
+  assert.equal((await listKasbons(db, { status: 'open' })).length, 1);
+  assert.equal((await listKasbons(db, { status: 'paid' })).length, 1);
+  assert.equal((await listKasbons(db, { search: 'Slamet' })).length, 1);
+  assert.equal((await listKasbons(db, { search: 'Ojek' })).length, 1);
+  const openSummary = await getOpenKasbonSummary(db);
+  assert.equal(openSummary.count, 1);
+  assert.equal(openSummary.totalRemaining, 15000);
+
+  // Backup and restore round-trips kasbons and kasbon_payments cleanly.
+  const backup = parseBackup(serializeBackup(await createBackup(db)));
+  assert.equal(backup.tables.kasbons.length, 2);
+  assert.equal(backup.tables.kasbon_payments.length, 2);
+
+  const restored = createTestDb();
+  await migrateDatabase(restored);
+  await restoreBackup(restored, backup);
+  const restoredKasbon = await getKasbonById(restored, kasbon.id);
+  assert.equal(restoredKasbon.status, 'paid');
+  assert.equal((await listKasbonPayments(restored, kasbon.id)).length, 2);
+  assert.equal((await getKasbonById(restored, manual.id)).customerName, 'Mas Agus');
+
+  // Deleting a kasbon cascades its payments.
+  assert.equal(await deleteKasbon(restored, kasbon.id), true);
+  assert.equal(await getKasbonById(restored, kasbon.id), null);
+  assert.equal((await listKasbonPayments(restored, kasbon.id)).length, 0);
+});
+
+test('listTopOrderedProducts ranks up to 6 most-ordered available items across paid, active, and kasbon orders', async () => {
+  const db = createTestDb();
+  await migrateDatabase(db);
+
+  const p1 = await createProduct(db, { name: 'Kopi Tubruk', price: 5000, category: 'Kopi', stock: 30 });
+  const p2 = await createProduct(db, { name: 'Es Teh Manis', price: 4000, category: 'Minuman Lain', stock: 30 });
+  const p3 = await createProduct(db, { name: 'Mie Goreng', price: 10000, category: 'Makanan', stock: 30 });
+  const p4 = await createProduct(db, { name: 'Kopi Susu', price: 7000, category: 'Kopi', stock: 30 });
+  const p5 = await createProduct(db, { name: 'Gorengan', price: 2000, category: 'Makanan', stock: 30 });
+  const p6 = await createProduct(db, { name: 'Nutrisari', price: 5000, category: 'Minuman Lain', stock: 30 });
+  const p7 = await createProduct(db, { name: 'Surya 12', price: 25000, category: 'Rokok', stock: 30 });
+  const pOut = await createProduct(db, { name: 'Roti Bakar', price: 12000, category: 'Makanan', stock: 2 });
+
+  // No orders yet -> empty list.
+  assert.deepEqual(await listTopOrderedProducts(db), []);
+
+  // Paid order: p2 x8, p1 x5, pOut x2 (depletes pOut stock to 0).
+  const paidOrder = await createOrder(db, { tableNumber: 1 });
+  await addOrderItem(db, paidOrder.id, p2.id, 8);
+  await addOrderItem(db, paidOrder.id, p1.id, 5);
+  await addOrderItem(db, paidOrder.id, pOut.id, 2);
+  await payOrder(db, paidOrder.id, { paymentMethod: 'cash', cashReceived: 100000 });
+
+  // Active order: p3 x6, p4 x4.
+  const activeOrder = await createOrder(db, { tableNumber: 2 });
+  await addOrderItem(db, activeOrder.id, p3.id, 6);
+  await addOrderItem(db, activeOrder.id, p4.id, 4);
+
+  // Kasbon order: p5 x3, p6 x2, p7 x1.
+  const kasbonOrder = await createOrder(db, { tableNumber: 3 });
+  await addOrderItem(db, kasbonOrder.id, p5.id, 3);
+  await addOrderItem(db, kasbonOrder.id, p6.id, 2);
+  await addOrderItem(db, kasbonOrder.id, p7.id, 1);
+  await createKasbonFromOrder(db, kasbonOrder.id, { customerName: 'Pak Budi' });
+
+  // Cancelled order (not kasbon) must NOT count toward popularity.
+  const cancelledOrder = await createOrder(db, { tableNumber: 4 });
+  await addOrderItem(db, cancelledOrder.id, p7.id, 20);
+  await cancelOrder(db, cancelledOrder.id);
+
+  // Default limit returns top 6 available items in descending qty order, excluding pOut (stock=0) and p7 (lowest).
+  assert.equal(DEFAULT_FREQUENT_PRODUCTS_LIMIT, 6);
+  const top6 = await listTopOrderedProducts(db);
+  assert.deepEqual(
+    top6.map((item) => [item.name, item.totalOrdered]),
+    [
+      ['Es Teh Manis', 8],
+      ['Mie Goreng', 6],
+      ['Kopi Tubruk', 5],
+      ['Kopi Susu', 4],
+      ['Gorengan', 3],
+      ['Nutrisari', 2],
+    ]
+  );
+
+  // Marking Es Teh Manis unavailable rotates Surya 12 into the top 6.
+  await updateProduct(db, p2.id, { isAvailable: false });
+  const afterUnavailable = await listTopOrderedProducts(db);
+  assert.deepEqual(
+    afterUnavailable.map((item) => item.name),
+    ['Mie Goreng', 'Kopi Tubruk', 'Kopi Susu', 'Gorengan', 'Nutrisari', 'Surya 12']
+  );
+
+  // Custom limit works as expected.
+  const top4 = await listTopOrderedProducts(db, 4);
+  assert.equal(top4.length, 4);
+  assert.equal(top4[0].name, 'Mie Goreng');
+});
+
+test('kas dan transaksi shift closing tracks Kas awal, Kas akhir, Selisih kas, Jumlah Setoran, carryover, and PDF/CSV/WA', async () => {
+  const db = createTestDb();
+  await migrateDatabase(db);
+
+  const kopi = await createProduct(db, {
+    name: 'Kopi Tubruk',
+    price: 177000,
+    category: 'Kopi',
+    stock: 10,
+  });
+  const teh = await createProduct(db, {
+    name: 'Es Teh',
+    price: 12000,
+    category: 'Minuman Lain',
+    stock: 10,
+  });
+
+  // Shift morning on 2026-12-14: Tunai 177.000 + QRIS 12.000 = Penjualan shift 189.000, Belanja laci 76.000.
+  const shiftDate = { year: 2026, month: 12, day: 14 };
+  const paidTime = new Date(2026, 11, 14, 10, 0, 0).toISOString();
+
+  const cashOrder = await createOrder(db, { tableNumber: 1 });
+  await addOrderItem(db, cashOrder.id, kopi.id, 1);
+  await payOrder(db, cashOrder.id, {
+    paymentMethod: 'cash',
+    cashReceived: 177000,
+    paidAt: paidTime,
+  });
+
+  const qrisOrder = await createOrder(db, { tableNumber: 2 });
+  await addOrderItem(db, qrisOrder.id, teh.id, 1);
+  await payOrder(db, qrisOrder.id, {
+    paymentMethod: 'qris',
+    paidAt: paidTime,
+  });
+
+  await createExpense(db, {
+    title: 'Belanja bahan warkop',
+    category: 'Bahan Baku',
+    amount: 76000,
+    source: 'cash',
+    createdAt: paidTime,
+  });
+
+  const range = getShiftUtcRange(shiftDate, 'morning');
+  const report = await getDailyReport(db, range);
+  assert.equal(report.totalRevenue, 189000);
+  assert.equal(report.qrisRevenue, 12000);
+  assert.equal(report.cashRevenue, 177000);
+  assert.equal(report.cashExpenses, 76000);
+
+  // Opening cash 955.500 -> Expected closing = 955.500 + 177.000 - 76.000 = 1.056.500.
+  const openingCash = 955500;
+  const expectedCash = calculateExpectedClosingCash({
+    openingCash,
+    cashRevenue: report.cashRevenue,
+    kasbonCashPaid: report.kasbonCashPaid,
+    cashExpenses: report.cashExpenses,
+  });
+  assert.equal(expectedCash, 1056500);
+
+  // Direct Kas akhir entry + manual/actual QRIS Rp 25.000 (overrides 12.000 -> Penjualan shift = 177.000 + 25.000 = 202.000) + Jumlah Setoran Rp 100.000.
+  const savedMorning = await saveShiftClosing(db, {
+    shiftDate: '2026-12-14',
+    shift: 'morning',
+    openingCash,
+    expectedCash,
+    physicalCash: 1056500,
+    nonCashAmount: 25000,
+    depositAmount: 100000,
+    breakdown: {
+      n100000: 0,
+      n50000: 0,
+      n20000: 0,
+      n10000: 0,
+      n5000: 0,
+      n2000: 0,
+      n1000: 0,
+      coinsAmount: 0,
+    },
+    cashierName: 'Rina',
+    closedAt: '2026-12-14T12:00:00.000Z',
+  });
+
+  assert.equal(savedMorning.openingCash, 955500);
+  assert.equal(savedMorning.physicalCash, 1056500);
+  assert.equal(savedMorning.physicalCash - savedMorning.openingCash, 101000);
+  assert.equal(savedMorning.nonCashAmount, 25000);
+  assert.equal(savedMorning.depositAmount, 100000);
+  assert.equal(savedMorning.difference, 0);
+
+  // When nonCashAmount is null, falls back to report.qrisRevenue; when set, adds to cashRevenue for Penjualan shift.
+  assert.deepEqual(calculateShiftSalesWithNonCash(report, null), {
+    nonCashSales: 12000,
+    shiftSales: 189000,
+  });
+  const adjustedSales = calculateShiftSalesWithNonCash(
+    report,
+    savedMorning.nonCashAmount
+  );
+  assert.deepEqual(adjustedSales, {
+    nonCashSales: 25000,
+    shiftSales: 202000,
+  });
+
+  // Night shift on same date picks up morning shift as previous closing (leftover = 956.500).
+  const prevForNight = await getLatestShiftClosingBefore(db, '2026-12-14', 'night');
+  assert.ok(prevForNight);
+  assert.equal(prevForNight.id, savedMorning.id);
+  assert.equal(prevForNight.physicalCash - prevForNight.depositAmount, 956500);
+
+  // Morning shift on same date should not see itself as previous.
+  assert.equal(await getLatestShiftClosingBefore(db, '2026-12-14', 'morning'), null);
+
+  // WhatsApp text includes 1. KAS DAN TRANSAKSI with adjusted QRIS & Penjualan shift and zero em dashes.
+  const waText = formatShiftClosingWhatsAppText({
+    warkopName: 'Warkop NotaKu',
+    shiftDate,
+    shift: 'morning',
+    report,
+    breakdown: savedMorning.breakdown,
+    openingCash: savedMorning.openingCash,
+    physicalCash: savedMorning.physicalCash,
+    expectedCash: savedMorning.expectedCash,
+    nonCashAmount: savedMorning.nonCashAmount,
+    depositAmount: savedMorning.depositAmount,
+    cashierName: savedMorning.cashierName,
+    closedAt: savedMorning.closedAt,
+  });
+  assert.ok(waText.includes('*1. KAS DAN TRANSAKSI*'));
+  assert.ok(waText.includes('Kas awal            : Rp 955.500'));
+  assert.ok(waText.includes('Kas akhir           : Rp 1.056.500'));
+  assert.ok(waText.includes('Transaksi non-tunai : Rp 25.000'));
+  assert.ok(waText.includes('Penjualan shift     : Rp 202.000'));
+  assert.ok(waText.includes('Selisih kas         : Rp 101.000'));
+  assert.ok(waText.includes('Jumlah setoran      : Rp 100.000'));
+  assert.ok(waText.includes('Sisa kas laci       : Rp 956.500'));
+  assert.ok(!waText.includes('\u2014'));
+
+  // PDF HTML & CSV include 1. KAS DAN TRANSAKSI table with adjusted QRIS & Penjualan shift.
+  const kasMeta = {
+    warkopName: 'Warkop NotaKu',
+    periodLabel: '14 Des 2026 · Pagi',
+    shiftKasSummary: {
+      openingCash: savedMorning.openingCash,
+      closingCash: savedMorning.physicalCash,
+      nonCashSales: adjustedSales.nonCashSales,
+      shiftSales: adjustedSales.shiftSales,
+      depositAmount: savedMorning.depositAmount,
+      expectedCash: savedMorning.expectedCash,
+    },
+  };
+  const csv = formatReportCsv(report, kasMeta);
+  assert.ok(csv.includes('1. KAS DAN TRANSAKSI'));
+  assert.ok(csv.includes('Kas awal,955500'));
+  assert.ok(csv.includes('Kas akhir,1056500'));
+  assert.ok(csv.includes('Transaksi non-tunai,25000'));
+  assert.ok(csv.includes('Penjualan shift,202000'));
+  assert.ok(csv.includes('Selisih kas,101000'));
+  assert.ok(csv.includes('Jumlah Setoran,100000'));
+
+  const html = formatReportPdfHtml(report, kasMeta);
+  assert.ok(html.includes('1. KAS DAN TRANSAKSI'));
+  assert.ok(html.includes('Rp 955.500'));
+  assert.ok(html.includes('Rp 1.056.500'));
+  assert.ok(html.includes('Rp 25.000'));
+  assert.ok(html.includes('Rp 202.000'));
+  assert.ok(html.includes('Rp 101.000'));
+  assert.ok(html.includes('Jumlah Setoran'));
+
+  // Backup and restore round-trips opening_cash, non_cash_amount, and deposit_amount.
+  const backup = parseBackup(serializeBackup(await createBackup(db)));
+  const restored = createTestDb();
+  await migrateDatabase(restored);
+  await restoreBackup(restored, backup);
+  const loaded = await getShiftClosing(restored, '2026-12-14', 'morning');
+  assert.equal(loaded.openingCash, 955500);
+  assert.equal(loaded.physicalCash, 1056500);
+  assert.equal(loaded.nonCashAmount, 25000);
+  assert.equal(loaded.depositAmount, 100000);
 });

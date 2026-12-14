@@ -5,6 +5,7 @@ import {
   type CreateProductInput,
   type DatabaseExecutor,
   type DatabaseSession,
+  type FrequentProduct,
   type Product,
   type ProductFilter,
   type SQLiteParam,
@@ -26,6 +27,12 @@ interface ProductRow {
   stock: number;
   is_available: number;
 }
+
+interface FrequentProductRow extends ProductRow {
+  total_ordered: number;
+}
+
+export const DEFAULT_FREQUENT_PRODUCTS_LIMIT = 6;
 
 const PRODUCT_SELECT = 'SELECT id, name, price, category, stock, is_available FROM products';
 
@@ -121,6 +128,45 @@ export async function listCategories(db: DatabaseExecutor): Promise<string[]> {
     'SELECT DISTINCT category FROM products ORDER BY category ASC'
   );
   return rows.map((row) => row.category);
+}
+
+/**
+ * Returns the most frequently ordered available products (with stock > 0)
+ * across paid, active, and kasbon orders, excluding cancelled orders.
+ */
+export async function listTopOrderedProducts(
+  db: DatabaseExecutor,
+  limit = DEFAULT_FREQUENT_PRODUCTS_LIMIT
+): Promise<FrequentProduct[]> {
+  const validLimit = assertPositiveInteger(limit, 'Batas menu sering dipesan');
+  const rows = await db.getAllAsync<FrequentProductRow>(
+    `
+      SELECT
+        p.id,
+        p.name,
+        p.price,
+        p.category,
+        p.stock,
+        p.is_available,
+        CAST(SUM(oi.quantity) AS INTEGER) AS total_ordered
+      FROM order_items oi
+      INNER JOIN orders o ON o.id = oi.order_id
+      INNER JOIN products p ON p.id = oi.product_id
+      LEFT JOIN kasbons k ON k.order_id = o.id
+      WHERE p.is_available = 1
+        AND p.stock > 0
+        AND (o.status IN ('paid', 'active') OR k.id IS NOT NULL)
+      GROUP BY p.id
+      ORDER BY total_ordered DESC, p.name ASC, p.id ASC
+      LIMIT ?
+    `,
+    [validLimit]
+  );
+
+  return rows.map((row) => ({
+    ...mapProduct(row),
+    totalOrdered: row.total_ordered,
+  }));
 }
 
 export async function updateProduct(

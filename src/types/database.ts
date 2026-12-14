@@ -37,6 +37,10 @@ export interface Product {
   isAvailable: boolean;
 }
 
+export interface FrequentProduct extends Product {
+  totalOrdered: number;
+}
+
 export interface CreateProductInput {
   name: string;
   price: number;
@@ -266,11 +270,17 @@ export interface DailyReport {
   totalExpenses: number;
   cashExpenses: number;
   qrisExpenses: number;
+  kasbonCashPaid: number;
+  kasbonQrisPaid: number;
+  kasbonTotalPaid: number;
+  openKasbonCount: number;
+  openKasbonTotal: number;
   netCashInDrawer: number;
   netQrisBalance: number;
   netTotal: number;
   cashDeposits: CashDeposit[];
   expenses: Expense[];
+  kasbonPayments: KasbonPaymentEntry[];
   topProducts: TopSellingProduct[];
   dailyBreakdown: DailyRevenueBucket[];
   paidOrders: Order[];
@@ -338,4 +348,100 @@ export function isEquipmentLowStock(
   item: Pick<EquipmentItem, 'quantity' | 'minQuantity'>
 ): boolean {
   return item.minQuantity > 0 && item.quantity <= item.minQuantity;
+}
+
+export interface CashCountBreakdown {
+  n100000: number;
+  n50000: number;
+  n20000: number;
+  n10000: number;
+  n5000: number;
+  n2000: number;
+  n1000: number;
+  coinsAmount: number;
+}
+
+export interface ShiftClosing {
+  id: number;
+  shiftDate: string;
+  shift: ReportShift;
+  openingCash: number;
+  expectedCash: number;
+  physicalCash: number;
+  difference: number;
+  nonCashAmount: number | null;
+  depositAmount: number;
+  breakdown: CashCountBreakdown;
+  cashierName: string | null;
+  note: string | null;
+  closedAt: string;
+}
+
+export interface SaveShiftClosingInput {
+  shiftDate: string;
+  shift: ReportShift;
+  openingCash?: number;
+  expectedCash: number;
+  physicalCash?: number;
+  nonCashAmount?: number | null;
+  depositAmount?: number;
+  breakdown: CashCountBreakdown;
+  cashierName?: string | null;
+  note?: string | null;
+  closedAt?: string;
+}
+
+export type KasbonStatus = 'open' | 'paid';
+
+export interface Kasbon {
+  id: number;
+  orderId: number | null;
+  customerName: string;
+  totalAmount: number;
+  paidAmount: number;
+  remainingAmount: number;
+  status: KasbonStatus;
+  itemsSummary: string | null;
+  note: string | null;
+  createdAt: string;
+  paidAt: string | null;
+}
+
+export interface KasbonPayment {
+  id: number;
+  kasbonId: number;
+  amount: number;
+  paymentMethod: PaymentMethod;
+  note: string | null;
+  paidAt: string;
+}
+
+export interface KasbonPaymentEntry extends KasbonPayment {
+  customerName: string;
+}
+
+export interface CreateKasbonInput {
+  customerName: string;
+  totalAmount: number;
+  itemsSummary?: string | null;
+  note?: string | null;
+  createdAt?: string;
+}
+
+export interface CreateKasbonFromOrderInput {
+  customerName: string;
+  note?: string | null;
+  createdAt?: string;
+}
+
+export interface PayKasbonInput {
+  amount: number;
+  paymentMethod: PaymentMethod;
+  note?: string | null;
+  paidAt?: string;
+}
+
+export interface KasbonFilter {
+  status?: KasbonStatus;
+  search?: string;
 }

@@ -27,7 +27,7 @@ import {
   MIN_TABLE_NUMBER,
   getBackupReminderState,
 } from '@/db';
-import { listActiveOrders } from '@/repositories';
+import { getOpenKasbonSummary, listActiveOrders } from '@/repositories';
 import type { ActiveOrderSummary } from '@/types/database';
 import { consumeFlashMessage, formatFriendlyError } from '@/utils/feedback';
 import { formatRupiah } from '@/utils/format';
@@ -90,6 +90,7 @@ export default function TableFloorPlanScreen() {
     needed: false,
     daysSince: null,
   });
+  const [openKasbon, setOpenKasbon] = useState({ count: 0, totalRemaining: 0 });
 
   const openingRef = useRef(false);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -116,14 +117,17 @@ export default function TableFloorPlanScreen() {
   const loadActiveOrders = useCallback(async () => {
     setError(null);
     try {
-      const [items, lastBackupAt, orderCountRow] = await Promise.all([
-        listActiveOrders(db),
-        getLastBackupAt(),
-        db.getFirstAsync<{ count: number }>(
-          'SELECT COUNT(*) AS count FROM orders'
-        ),
-      ]);
+      const [items, lastBackupAt, orderCountRow, kasbonSummary] =
+        await Promise.all([
+          listActiveOrders(db),
+          getLastBackupAt(),
+          db.getFirstAsync<{ count: number }>(
+            'SELECT COUNT(*) AS count FROM orders'
+          ),
+          getOpenKasbonSummary(db),
+        ]);
       setActiveOrders(items);
+      setOpenKasbon(kasbonSummary);
       setBackupReminder(
         getBackupReminderState(lastBackupAt, {
           hasData: (orderCountRow?.count ?? 0) > 0,
@@ -478,6 +482,44 @@ export default function TableFloorPlanScreen() {
               color={takeawayOrders.length > 0 ? colors.onKopi : colors.arang}
             />
           </Pressable>
+
+          <Pressable
+            style={({ pressed }) => [
+              styles.takeawayCard,
+              styles.takeawayCardEmpty,
+              openKasbon.count > 0 && styles.kasbonCardOpen,
+              pressed && styles.tableTileEmptyPressed,
+            ]}
+            onPress={() => router.push('/kasbon')}
+            accessibilityRole="button"
+            accessibilityLabel={
+              openKasbon.count > 0
+                ? `Kasbon Pelanggan, ${openKasbon.count} belum lunas, total ${formatRupiah(openKasbon.totalRemaining)}`
+                : 'Kasbon Pelanggan, catat dan lunasi utang langganan'
+            }
+          >
+            <View style={styles.takeawayInfo}>
+              <View style={styles.takeawayTitleRow}>
+                <Ionicons
+                  name="book-outline"
+                  size={Sizes.iconInline}
+                  color={openKasbon.count > 0 ? colors.kopiBorder : colors.tintaInk}
+                />
+                <Text style={styles.takeawayTitleEmpty}>Kasbon Pelanggan</Text>
+              </View>
+              <Text style={styles.takeawaySubEmpty}>
+                {openKasbon.count > 0
+                  ? `${openKasbon.count} belum lunas · ${formatRupiah(openKasbon.totalRemaining)}`
+                  : 'Catat & cicil utang pelanggan tetap'}
+              </Text>
+            </View>
+
+            <Ionicons
+              name="chevron-forward"
+              size={Sizes.iconButton}
+              color={colors.tintaInk}
+            />
+          </Pressable>
         </ScrollView>
       )}
 
@@ -783,6 +825,10 @@ const createStyles = (colors: ThemeColors) =>
       backgroundColor: colors.kopi,
       borderWidth: Sizes.secondaryBorderWidth,
       borderColor: colors.kopiBorder,
+    },
+    kasbonCardOpen: {
+      borderColor: colors.kopiBorder,
+      borderWidth: Sizes.secondaryBorderWidth,
     },
     takeawayInfo: {
       flex: 1,
