@@ -1,21 +1,147 @@
+<div align="center">
+
+<img src="assets/icon.png" alt="Logo NotaKu" width="96" height="96" />
+
 # NotaKu
 
-Aplikasi kasir Android offline-first untuk satu warkop (18 meja, Tunai dan QRIS). Dibangun dengan React Native, Expo (SDK 58), TypeScript, Expo Router, dan `expo-sqlite`.
+**Aplikasi kasir Android offline-first untuk operasional warkop harian (18 meja, Tunai, QRIS, Kasbon, dan Tutup Shift).**
+
+[![Release](https://img.shields.io/github/v/release/rexkarbu/notaku?label=Rilis&color=1B3A5C)](https://github.com/rexkarbu/notaku/releases/latest)
+[![Platform](https://img.shields.io/badge/Platform-Android-1F7A4D?logo=android&logoColor=white)](https://github.com/rexkarbu/notaku/releases/latest)
+[![Expo SDK](https://img.shields.io/badge/Expo-SDK%2058-000020?logo=expo&logoColor=white)](https://expo.dev)
+[![TypeScript](https://img.shields.io/badge/TypeScript-6.0-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Offline SQLite](https://img.shields.io/badge/Database-SQLite%20Offline-003B57?logo=sqlite&logoColor=white)](https://docs.expo.dev/versions/latest/sdk/sqlite/)
+[![Unit Tests](https://img.shields.io/badge/Unit%20Test-30%20Lulus-1F7A4D)](#pemeriksaan-dan-unit-test)
+
+[Unduh APK Terbaru](https://github.com/rexkarbu/notaku/releases/latest) · [Fitur Utama](#fitur-utama) · [Alur Kerja](#alur-operasional-harian) · [Menjalankan Proyek](#menjalankan-proyek) · [Struktur Folder](#struktur-folder)
+
+</div>
+
+---
+
+## Kenapa NotaKu?
+
+| Keunggulan | Manfaat di Lapangan |
+| :--- | :--- |
+| **100% Offline-First** | Semua data tersimpan di SQLite lokal HP. Tidak butuh internet, tidak tergantung server, dan aman jika aplikasi tertutup paksa. |
+| **Cepat Saat Warkop Ramai** | Denah 18 meja 1-layar, bagian **Sering dipesan** (6 menu terlaris 1-tap), nominal uang cepat, dan tombol minimal `48dp`. |
+| **Cocok dengan Buku Shift Warkop** | Laporan **Shift Pagi (`07:00 - 19:00`)** & **Shift Malam (`19:00 - 07:00`)** lengkap dengan tabel **1. KAS DAN TRANSAKSI** siap kirim ke WhatsApp pemilik. |
+| **Inventaris & Keuangan Terpisah Rapi** | Stok produk jualan, inventaris alat pakai (gelas/kompor/gas), kas keluar/belanja, dan kasbon pelanggan tercatat terpisah tanpa mengacaukan omzet. |
+
+---
 
 ## Fitur Utama
 
-- **Denah 18 Meja, Pesanan Baru, dan Tanpa Meja / Bawa Pulang:** Grid 3x6 untuk Meja 1 sampai 18 ditambah tombol **Pesanan Baru** untuk mencatat pesanan sebelum pelanggan menentukan meja, serta daftar **Tanpa Meja / Bawa Pulang**. Meja atau pesanan kosong yang batal dipesan tidak meninggalkan transaksi `Rp 0`.
-- **Pemesanan Cepat, Menu Sering Dipesan, Pindah Meja, Gabung Meja, & Item Gratis:** Tambah item dari katalog dengan sekali tap disertai umpan balik haptic ringan, bagian otomatis **Sering dipesan** (hingga 6 menu paling laku di posisi teratas untuk 1-tap saat warkop ramai tanpa geser kategori), ubah jumlah dengan stepper, pilih atau pindahkan meja kapan saja selama pesanan masih aktif, gabung dua pesanan aktif saat rombongan menggabungkan meja, tandai satu atau beberapa porsi item sebagai **Gratis (`Rp 0`)** agar tetap tercatat tanpa menambah tagihan, tambah catatan pelanggan, dan batalkan pesanan dengan dialog konfirmasi. Perubahan disimpan langsung ke SQLite agar aman jika aplikasi tertutup paksa.
-- **Pembayaran Tunai / QRIS, Bayar Terpisah (Split Bill), Kasbon, dan Struk:** Pilihan **Tunai** (nominal cepat `Uang Pas`, `10rb`, `20rb`, `50rb`, `100rb` dan hitung kembalian otomatis), **QRIS** (nominal pas sekali tap), atau **Kasbon** (bebaskan meja atas nama pelanggan + catatan tanpa masuk laci hari ini), serta tab **Bayar Terpisah** untuk membayar sebagian item sementara sisa tagihan meja tetap aktif. Struk menampilkan metode pembayaran, nama warkop yang dapat diatur, mendukung **Edit Pesanan** maupun **Hapus** pesanan selesai dengan penanda **Diedit**, dan bisa dibagikan sebagai gambar PNG atau teks melalui share sheet Android.
-- **Kasbon / Utang Pelanggan:** Meja pelanggan langganan yang bayar nanti bisa langsung dibebaskan lewat opsi **Kasbon** di layar bayar, tercatat terpisah dari omzet & laci hari ini (stok produk tetap berkurang karena sudah dikonsumsi). Di layar **Kasbon Pelanggan**, pemilik bisa melihat total piutang belum lunas, tambah kasbon manual, mencari nama/catatan, dan mencatat cicilan atau pelunasan lewat **Tunai** (masuk laci hari bayar) maupun **QRIS** (masuk saldo QRIS hari bayar) beserta riwayat cicilannya.
-- **Katalog Produk & Stok Inventaris:** Tambah, ubah, dan hapus produk (harga disimpan sebagai integer rupiah), pelacakan stok wajib per barang (otomatis berkurang saat masuk pesanan, kembali saat dikurangi/dibatalkan/dihapus, dan tersesuaikan saat edit transaksi lunas), modal atur stok cepat (`+5`, `+10`, `+20`, `-1`/`+1`), filter **Stok Menipis** (`<= 5`), pencarian produk, filter kategori (`Kopi`, `Minuman Lain`, `Makanan`, `Rokok`, `Lainnya`), serta seed 12 produk contoh saat inisialisasi awal.
-- **Inventaris Alat & Barang Pakai (Terpisah dari Kasir):** Catat barang atau peralatan operasional warkop yang tidak dijual ke pelanggan (seperti gelas kopi, sendok, panci, kompor, tabung gas, perlengkapan kebersihan) pada layar khusus **Inventaris Alat**. Stok tidak berubah otomatis oleh transaksi kasir, mendukung tambah (`+`) dan kurang (`-`) cepat maupun via modal beserta alasan dan riwayat perubahan (`equipment_logs`), serta kategori, satuan fleksibel (`pcs`, `buah`, `tabung`, `galon`, `pack`, atau kustom), dan layar **Riwayat Alat** yang menampilkan semua perubahan lintas barang (filter Hari ini, 7 hari, Semua dan Tambah/Kurang) untuk melacak alat pecah atau hilang. Tiap alat punya **batas hampir habis** (isi 0 untuk menonaktifkan) yang memunculkan tanda **Hampir habis** dan filter khusus di daftar.
-- **Laporan Per Shift, 7 Hari, dan Bulanan (+ Ekspor PDF/CSV & 1. Kas dan Transaksi):** Tab laporan **Per Shift** terbagi menjadi **Shift Pagi (`07:00 - 19:00`)** dan **Shift Malam (`19:00 - 07:00` lintas tengah malam)** beserta pintasan `Shift Sekarang`, `Shift Lalu`, atau pilih tanggal, ditambah tab **7 Hari** dan **Bulanan**. Menampilkan tabel **1. KAS DAN TRANSAKSI** (*Kas awal* otomatis meneruskan sisa kas shift lalu, *Kas akhir* bisa diisi langsung atau lewat pecahan `100rb` sampai koin, *Transaksi non-tunai*, *Penjualan shift*, *Selisih kas = Kas akhir - Kas awal* beserta cek hitungan sistem, dan *Jumlah Setoran* beserta sisa laci) siap kirim ke WhatsApp pemilik maupun tercetak di ekspor **PDF** dan **CSV**, serta rincian omzet Tunai vs QRIS, produk terlaris, pesanan aktif belum dibayar, dan pratinjau ulang struk.
-- **Saldo Kasir (`+` / `-`) & Catatan Belanja Warkop:** Tambah (`+`) maupun kurangi (`-`) saldo **Laci Tunai** maupun **QRIS / Rekening** (misalnya modal awal laci, tambah uang kembalian, setor ke pemilik, tarik saldo QRIS, koreksi saldo) serta catat pengeluaran harian (beli kopi, es batu, galon, gas 3kg, token listrik) pada layar **Saldo & Kas Kasir** (tab **Saldo** di bar bawah layar utama) maupun langsung dari layar **Laporan**, sehingga perhitungan **Saldo laci tunai** dan **Saldo QRIS** tetap akurat tanpa terhitung sebagai omzet penjualan.
-- **Cadangan & Pemulihan Data:** Layar **Cadangan Data** (ikon awan di header layar utama) membuat satu file `.json` berisi produk, pesanan, laporan, kas keluar, modal laci, inventaris alat, dan nama warkop, lalu dibagikan lewat share sheet ke Google Drive atau WhatsApp. Pulihkan dengan memilih file tersebut; semua data diganti dalam satu transaksi (gagal berarti data lama tidak berubah) dan menolak file dari versi aplikasi yang lebih baru. Menampilkan waktu cadangan terakhir dan penanda ringan jika sudah 7 hari atau lebih belum mencadangkan data.
-- **Mode Malam (Tema Gelap):** Mengikuti tema sistem perangkat atau diubah manual sekali tap lewat tombol di header layar utama (tersimpan persisten) menggunakan palet gelap sesuai `docs/DESIGN.md` dengan kartu struk tetap putih.
+### 1. Kasir, Denah 18 Meja, & Pemesanan Cepat
+- **Denah 18 Meja (3x6) + Bawa Pulang:** Pantau meja kosong vs terisi secara langsung, tambah **Pesanan Baru** sebelum pelanggan memilih meja, atau kelola daftar **Tanpa Meja / Bawa Pulang**. Pesanan kosong yang batal tidak meninggalkan nota `Rp 0`.
+- **Menu "Sering Dipesan" (1-Tap):** Otomatis menampilkan hingga 6 menu paling laku di posisi teratas layar pesanan agar kasir cukup 1 tap saat ramai tanpa geser kategori.
+- **Fleksibel di Meja:** Pindah meja kapan saja, **Gabung Meja** saat rombongan bergabung, tandai sebagian/semua porsi sebagai **Gratis (`Rp 0`)**, dan simpan catatan pelanggan secara otomatis ke SQLite.
+
+### 2. Pembayaran Tunai, QRIS, Split Bill, Kasbon, & Struk
+- **Tunai & QRIS:** Pilihan nominal cepat (`Uang Pas`, `10rb`, `20rb`, `50rb`, `100rb`) dengan hitung kembalian otomatis, atau **QRIS** sekali tap.
+- **Bayar Terpisah (Split Bill):** Bayar sebagian item terlebih dahulu sementara sisa pesanan meja tetap aktif.
+- **Kasbon / Utang Pelanggan:** Bebaskan meja pelanggan langganan dengan status **Kasbon** (nama + catatan) tanpa masuk omzet/laci hari ini, sementara stok barang tetap berkurang. Cicilan atau pelunasan via **Tunai** maupun **QRIS** di hari lain otomatis masuk ke saldo laci/QRIS pada shift saat dibayar.
+- **Struk Digital:** Menampilkan metode pembayaran dan nama warkop kustom, bisa **Edit** atau **Hapus** transaksi selesai (dengan penanda **Diedit**), serta dibagikan sebagai **gambar PNG** atau **teks** ke WhatsApp.
+
+### 3. Laporan Shift, Tabel 1. Kas dan Transaksi, & Ekspor PDF/CSV
+- **Laporan Per Shift, 7 Hari, & Bulanan:** Otomatis membagi **Shift Pagi (`07:00 - 19:00`)** dan **Shift Malam (`19:00 - 07:00` lintas tengah malam)**, lengkap dengan pintasan `Shift Sekarang`, `Shift Lalu`, dan kalender tanggal.
+- **1. KAS DAN TRANSAKSI & Tutup Shift:** Ringkasan 6 kolom siap cek saat pergantian shift:
+  - **Kas awal** (otomatis meneruskan sisa laci shift sebelumnya, bisa diedit)
+  - **Kas akhir** (ketik angka langsung atau hitung lewat pecahan `100rb` sampai koin)
+  - **Transaksi non-tunai / QRIS** (terisi dari QRIS kasir, bisa disesuaikan nominal aktual dan otomatis masuk ke **Penjualan shift**)
+  - **Penjualan shift** (`Tunai + Non-tunai/QRIS`)
+  - **Selisih kas** (`Kas akhir - Kas awal`) disertai cek silang terhadap hitungan sistem
+  - **Jumlah Setoran** (dengan pintasan 1-tap `Setor selisih` dan info sisa kas untuk shift berikutnya)
+- **Kirim WhatsApp & Ekspor:** Kirim ringkasan tutup shift langsung ke WhatsApp pemilik, atau ekspor laporan lengkap ke **PDF** (termasuk tabel cetak `1. KAS DAN TRANSAKSI`) dan **CSV (Excel)**.
+
+### 4. Katalog Stok, Inventaris Alat Pakai, & Saldo Kasir
+- **Katalog Produk & Stok Otomatis:** Harga integer rupiah, stok otomatis berkurang saat masuk pesanan dan kembali saat dibatalkan/dikurangi, modal atur stok cepat (`+5`, `+10`, `+20`), filter kategori, dan filter **Stok Menipis (`<= 5`)**.
+- **Inventaris Alat & Barang Pakai (Terpisah dari Kasir):** Catat peralatan operasional yang tidak dijual (gelas, sendok, panci, kompor, tabung gas) beserta satuan fleksibel, tombol cepat `+`/`-` dengan opsi urungkan, **batas hampir habis**, dan layar **Riwayat Alat** lintas barang untuk melacak alat pecah atau hilang.
+- **Saldo Kasir (`+`/`-`) & Catatan Belanja Warkop:** Tambah atau kurangi saldo **Laci Tunai** dan **QRIS** (modal awal, ambil uang, setor, koreksi) serta catat pengeluaran harian (es batu, kopi, gas, galon, listrik) terpisah dari omzet penjualan.
+
+### 5. Cadangan Data & Mode Malam
+- **Cadangan & Pemulihan 1 File (`.json`):** Ekspor seluruh database ke Google Drive atau WhatsApp lewat share sheet, pulihkan secara atomik dalam satu transaksi, dilengkapi pengingat ringan jika sudah 7 hari belum mencadangkan data.
+- **Mode Terang & Mode Malam:** Mengikuti tema sistem atau diubah manual 1-tap di header beranda sesuai [NotaKu Design Guide](docs/DESIGN.md), dengan tampilan struk tetap putih bersih.
+
+---
+
+## Alur Operasional Harian
+
+```mermaid
+flowchart LR
+  A["Buka Shift - Kas awal otomatis"] --> B["Pilih Meja / Bawa Pulang - 1-tap Sering Dipesan"]
+  B --> C{"Metode Bayar"}
+  C -->|Tunai / QRIS / Split| D["Lunas & Bagikan Struk"]
+  C -->|Langganan| E["Catat Kasbon - Cicil Nanti"]
+  D --> F["Tutup Shift - 1. Kas dan Transaksi"]
+  E --> F
+  F --> G["Kirim WA Pemilik / Ekspor PDF & CSV"]
+```
+
+---
+
+## Teknologi
+
+| Lapisan | Paket / Teknologi |
+| :--- | :--- |
+| Framework & Navigasi | React Native `0.88`, Expo `SDK 58`, Expo Router |
+| Bahasa & Tipe | TypeScript (`strict`, `tsc --noEmit`) |
+| Database Lokal | `expo-sqlite` (migrasi skema otomatis `v1` sampai `v13`, integer rupiah) |
+| Ekspor & Berbagi | `expo-print` (PDF), `expo-file-system` (CSV/JSON), `expo-sharing`, `react-native-view-shot` (PNG) |
+| Pengujian | `node:test` + `node:sqlite` (30 unit test end-to-end lapisan data & laporan) |
+| CI/CD Release | GitHub Actions (`release-apk.yml`) & EAS Build |
+
+---
+
+## Menjalankan Proyek
+
+Pastikan **Node.js `v24`** (atau sesuai versi proyek) sudah terpasang:
+
+```bash
+npm install
+npx expo start
+```
+
+Scan QR Code dari aplikasi **Expo Go** di HP Android. Jika HP dan komputer berbeda jaringan Wi-Fi, gunakan mode tunnel:
+
+```bash
+npx expo start --tunnel
+```
+
+---
+
+## Pemeriksaan dan Unit Test
+
+```bash
+npm test          # 30 unit test (migrasi v1-v13, stok, menu sering dipesan, inventaris alat, belanja & saldo kasir, tabel kas & tutup shift + QRIS + setoran, kasbon, PDF/CSV, backup/restore, split bill, gabung meja, item gratis, tema gelap)
+npm run typecheck # Pemeriksaan tipe TypeScript (tsc --noEmit)
+npm run doctor    # Validasi kesehatan konfigurasi Expo SDK 58 (20/20 checks)
+```
+
+---
+
+## Build & Unduh APK Android
+
+### 1. Unduh Langsung (Pengguna)
+Buka halaman [GitHub Releases](https://github.com/rexkarbu/notaku/releases/latest), unduh file `notaku-v*-release.apk`, lalu pasang langsung di HP Android.
+
+### 2. Build Otomatis via GitHub Actions
+Workflow [Build Android Release APK](.github/workflows/release-apk.yml) otomatis membangun APK release dan melampirkannya ke GitHub Releases:
+- **Otomatis:** push tag versi baru (contoh: `git tag -a v1.0.15 -m "Release v1.0.15" && git push origin v1.0.15`)
+- **Manual:** buka tab **Actions -> Build Android Release APK -> Run workflow**
+
+### 3. Build via EAS Build
+```bash
+npx eas-cli login
+npm run build:apk
+```
+
+---
 
 ## Struktur Folder
+
+<details>
+<summary>Lihat struktur lengkap proyek <code>Notaku/</code></summary>
 
 ```text
 Notaku/
@@ -28,89 +154,47 @@ Notaku/
 │   ├── PRD.md
 │   └── DESIGN.md
 ├── src/
-│   ├── app/                  # Rute layar Expo Router
-│   │   ├── _layout.tsx       # Font Plus Jakarta Sans & inisialisasi SQLite
-│   │   ├── index.tsx         # Layar utama: denah 18 meja & Bawa Pulang
-│   │   ├── backup.tsx        # Cadangan dan pemulihan data (file JSON)
+│   ├── app/                      # Rute layar Expo Router
+│   │   ├── _layout.tsx           # Font Plus Jakarta Sans & inisialisasi SQLite
+│   │   ├── index.tsx             # Beranda: denah 18 meja, Bawa Pulang & Kasbon
+│   │   ├── backup.tsx            # Cadangan & pemulihan data (JSON)
 │   │   ├── equipment/
-│   │   │   ├── index.tsx     # Daftar inventaris alat & barang pakai (terpisah dari kasir)
-│   │   │   ├── form.tsx      # Form tambah/ubah/hapus alat & riwayat penyesuaian stok
-│   │   │   └── history.tsx   # Riwayat semua perubahan alat (hari ini, 7 hari, semua)
+│   │   │   ├── index.tsx         # Daftar inventaris alat & barang pakai
+│   │   │   ├── form.tsx          # Form tambah/ubah/hapus alat & riwayat stok
+│   │   │   └── history.tsx       # Riwayat semua perubahan alat lintas barang
 │   │   ├── expenses/
-│   │   │   ├── index.tsx     # Saldo kasir (+ / - Laci Tunai & QRIS) & catatan belanja harian
-│   │   │   └── form.tsx      # Form tambah/ubah/hapus catatan pengeluaran harian
+│   │   │   ├── index.tsx         # Saldo kasir (+ / - Tunai & QRIS) & belanja harian
+│   │   │   └── form.tsx          # Form tambah/ubah/hapus pengeluaran harian
 │   │   ├── kasbon/
-│   │   │   └── index.tsx     # Daftar kasbon/utang pelanggan, cicilan & pelunasan Tunai/QRIS
+│   │   │   └── index.tsx         # Daftar kasbon pelanggan, cicilan & pelunasan
 │   │   ├── orders/
-│   │   │   ├── [id].tsx      # Layar pesanan & rincian item
-│   │   │   ├── edit-paid.tsx # Edit item, meja, catatan, dan pembayaran pesanan selesai
-│   │   │   ├── pay.tsx       # Layar pembayaran Tunai & QRIS
-│   │   │   ├── receipt.tsx   # Layar struk, hapus/edit transaksi selesai, & bagikan
-│   │   │   └── takeaway.tsx  # Daftar pesanan Bawa Pulang aktif
+│   │   │   ├── [id].tsx          # Layar pesanan, Sering Dipesan (1-tap) & rincian
+│   │   │   ├── edit-paid.tsx     # Edit transaksi lunas (item, meja, catatan, bayar)
+│   │   │   ├── pay.tsx           # Pembayaran Tunai, QRIS, Split Bill, & Kasbon
+│   │   │   ├── receipt.tsx       # Struk digital, edit/hapus, & bagikan PNG/teks
+│   │   │   └── takeaway.tsx      # Daftar pesanan Bawa Pulang aktif
 │   │   ├── products/
-│   │   │   ├── index.tsx     # Daftar katalog produk
-│   │   │   └── form.tsx      # Form tambah/ubah/hapus produk
+│   │   │   ├── index.tsx         # Katalog produk, filter kategori & Stok Menipis
+│   │   │   └── form.tsx          # Form tambah/ubah/hapus produk & stok
 │   │   └── reports/
-│   │       ├── index.tsx     # Layar laporan per shift, 7 hari, bulanan & ekspor PDF/CSV
-│   │       └── close-shift.tsx # Layar tutup shift, hitung pecahan uang fisik & kirim WA
-│   ├── components/           # CashDepositModal, ConfirmDialog, DatePickerModal, EquipmentAdjustModal, FreeQuantityModal, KasbonPayModal, KasTransaksiTable, MergeOrderModal, StockAdjustModal & TablePickerModal
-│   ├── constants/            # Palet terang/gelap, tipografi, jarak, radius, dan ukuran
-│   ├── context/ThemeContext.tsx # State & persistensi Mode Terang / Mode Malam
-│   ├── db/                   # Koneksi SQLite, skema migrasi, dan seed produk
-│   ├── repositories/         # Lapisan CRUD & query SQLite terpisah dari UI
-│   ├── types/database.ts     # Tipe domain TypeScript
-│   └── utils/                # Format rupiah/tanggal, ekspor laporan PDF/CSV, pengaturan, haptic, error
+│   │       ├── index.tsx         # Laporan Per Shift, 7 Hari, Bulanan & PDF/CSV
+│   │       └── close-shift.tsx   # 1. Kas dan Transaksi, pecahan uang, setoran & WA
+│   ├── components/               # Modal & komponen UI (KasTransaksiTable, KasbonPayModal, dll.)
+│   ├── constants/                # Palet terang/gelap, tipografi, spacing, radius & ukuran
+│   ├── context/ThemeContext.tsx  # State & persistensi Mode Terang / Mode Malam
+│   ├── db/                       # Koneksi SQLite, migrasi v1-v13, seed & backup/restore
+│   ├── repositories/             # Lapisan CRUD & query SQLite terpisah dari UI
+│   ├── types/database.ts         # Tipe domain TypeScript
+│   └── utils/                    # Format rupiah/shift, ekspor PDF/CSV, tutup shift, haptic
 └── tests/
-    └── database.test.mjs     # Unit test SQLite (node:test + node:sqlite)
+    └── database.test.mjs         # 30 unit test SQLite (node:test + node:sqlite)
 ```
 
-## Menjalankan Proyek
+</details>
 
-Pastikan Node.js terpasang (`v24` atau sesuai versi proyek), lalu instal dependensi:
+---
 
-```bash
-npm install
-```
-
-Jalankan server pengembangan Expo untuk uji coba di HP Android via aplikasi **Expo Go**:
-
-```bash
-npx expo start
-```
-
-Jika HP dan komputer berada di jaringan yang berbeda, gunakan mode tunnel:
-
-```bash
-npx expo start --tunnel
-```
-
-## Pemeriksaan dan Unit Test
-
-```bash
-npm test          # Menjalankan 30 unit test (schema, migrasi, stok produk, menu sering dipesan, inventaris alat terpisah, kas keluar & tambah/kurangi saldo laci/QRIS, ekspor laporan PDF/CSV, tabel kas dan transaksi + tutup shift & setoran, kasbon/utang pelanggan, cadangan data & pengingat, Tunai/QRIS, split bill, gabung meja, item gratis, edit/hapus transaksi lunas, laporan shift & periode, tema gelap)
-npm run typecheck # Pemeriksaan tipe TypeScript (tsc --noEmit)
-npm run doctor    # Validasi konfigurasi Expo SDK 58 (expo-doctor)
-```
-
-## Build APK Android
-
-### 1. Lewat GitHub Actions (Otomatis ke GitHub Releases)
-
-Workflow [Build Android Release APK](.github/workflows/release-apk.yml) membangun `app-release.apk` di runner Linux dan melampirkannya ke **GitHub Releases**:
-
-- Otomatis saat push tag `v*` (contoh: `git tag v1.0.0 && git push origin v1.0.0`)
-- Atau manual lewat tab **Actions -> Build Android Release APK -> Run workflow**
-
-### 2. Lewat EAS Build
-
-Profil `preview` di `eas.json` juga sudah dikonfigurasi untuk menghasilkan file `.apk`:
-
-```bash
-npx eas-cli login
-npm run build:apk
-```
-
-## Dokumentasi
+## Dokumentasi Terkait
 
 - [PRD NotaKu](docs/PRD.md)
 - [NotaKu Design Guide](docs/DESIGN.md)
